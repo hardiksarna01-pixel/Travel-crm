@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { NavLink, useLocation, useNavigate } from 'react-router'
-import { Bell, CalendarCheck, Check, ChevronDown, LayoutDashboard, LogOut, Map, Megaphone, Plus, Search, Settings, TicketCheck, UserRound, Users } from 'lucide-react'
+import { Bell, CalendarCheck, Check, ChevronDown, LayoutDashboard, LogOut, Map, Megaphone, Plus, Search, Settings, TicketCheck, UserRound, Users, ReceiptIndianRupee, Star } from 'lucide-react'
 import type { Itinerary, Lead } from '../shared/types'
 import { STAGE_LABEL } from '../shared/types'
 import { api, qs } from './lib/api'
@@ -52,7 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [find, setFind] = useState(false), [add, setAdd] = useState(false), [prof, setProf] = useState(false), [bq, setBq] = useState('')
   useEffect(() => { const f = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFind(true) } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [])
   const adm = (['admin.users', 'admin.brands', 'admin.settings', 'admin.audit'] as const).some(can), editing = /^\/itineraries\/[^/]+/.test(loc.pathname)
-  const links = [['/', 'Today', LayoutDashboard], ['/leads', 'Leads', Users], ['/followups', 'Follow-ups', CalendarCheck], ['/itineraries', 'Itineraries', Map], ['/bookings', 'Bookings', TicketCheck], ...(can('reports.view') ? [['/campaigns', 'Campaigns', Megaphone]] : []), ...(adm ? [['/admin', 'Admin', Settings]] : [])] as [string, string, typeof Map][]
+  const links = [['/', 'Today', LayoutDashboard], ['/leads', 'Leads', Users], ['/followups', 'Follow-ups', CalendarCheck], ['/itineraries', 'Itineraries', Map], ['/bookings', 'Bookings', TicketCheck], ['/invoices', 'Invoices', ReceiptIndianRupee], ['/feedback', 'Feedback', Star], ...(can('reports.view') ? [['/campaigns', 'Campaigns', Megaphone]] : []), ...(adm ? [['/admin', 'Admin', Settings]] : [])] as [string, string, typeof Map][]
   const out = async () => { try { await api.post('/logout') } finally { qc.clear(); location.href = '/' } }
   const cur = brand(brandId), active = brands.filter((b) => b.active)
   const badge = (to: string) => to === '/followups' && pulse?.overdue ? <span className="ml-auto min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-chili text-white text-[12px] font-head font-bold" title="Overdue">{pulse.overdue}</span> : null

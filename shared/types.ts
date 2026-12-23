@@ -1,3 +1,5 @@
+import type { EmailTemplate } from './email'
+import type { FeedbackForm } from './feedback'
 import type { PayMethod } from './pay'
 
 export type ID = string
@@ -37,6 +39,7 @@ export interface Brand {
   id: ID; slug: string; name: string; domain: string; tagline: string
   color: string; accent: string; logo_id: ID | null; scene: SceneKey; theme: ThemeKey
   phone: string; whatsapp: string; email: string; address: string; gstin: string
+  legal_name: string; review_url: string
   pay_ids: ID[]; pay?: PayMethod[]; quote_prefix: string
   payment_terms: string; cancellation: string; terms: string
   assign_mode: 'round_robin' | 'manual'; assign_user_ids: ID[]
@@ -99,7 +102,7 @@ export interface ScheduleItem { id: ID; label: string; amount: number; due: stri
 export interface Payment { id: ID; booking_id: ID; amount: number; mode: string; account: string; reference: string; paid_at: string; note: string; user_id: ID | null }
 export interface Booking {
   id: ID; ref: number; lead_id: ID | null; itinerary_id: ID | null; brand_id: ID; owner_id: ID | null
-  customer: string; phone: string; destination: string; start_date: string | null; end_date: string | null
+  customer: string; phone: string; email: string; destination: string; start_date: string | null; end_date: string | null
   total: number; cost?: number; status: 'confirmed' | 'travelling' | 'completed' | 'cancelled'
   schedule: ScheduleItem[]; notes: string; created_at: string; paid: number; payments?: Payment[]
 }
@@ -113,10 +116,12 @@ export interface Campaign {
 export interface Settings {
   company_name: string; gst_pct: number; tcs_pct: number; quote_valid_days: number
   first_response_mins: number; auto_followup_days: number
-  pay: PayMethod[]
+  legal_name: string; gstin: string; address: string; state: string; sac: string; invoice_note: string
+  pay: PayMethod[]; emails?: EmailTemplate[]; forms?: FeedbackForm[]
 }
 export const DEFAULT_SETTINGS: Settings = {
-  company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30, auto_followup_days: 2, pay: [],
+  company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30, auto_followup_days: 2,
+  legal_name: '', gstin: '', address: '', state: '07', sac: '998555', invoice_note: '', pay: [],
 }
 
 /* ---------- permissions ---------- */
@@ -130,9 +135,10 @@ export const PERMISSIONS = {
   'itineraries.create': ['Itineraries', 'Create and edit itineraries', ''],
   'itineraries.view_all': ['Itineraries', 'See everyone’s itineraries', ''],
   'costing.view': ['Itineraries', 'See net cost and margin', 'Hidden from everyone else, including on the API.'],
-  'templates.manage': ['Itineraries', 'Manage saved templates', ''],
+  'templates.manage': ['Itineraries', 'Manage templates and forms', 'Saved itineraries, email templates and feedback forms.'],
   'bookings.manage': ['Bookings', 'Create and edit bookings', ''],
   'payments.record': ['Bookings', 'Record payments', ''],
+  'invoices.manage': ['Bookings', 'Create and cancel invoices', 'Everyone with access to a booking can still download its invoices.'],
   'reports.view': ['Business', 'See company-wide reports', 'Without this, the dashboard shows only a user’s own numbers.'],
   'campaigns.manage': ['Business', 'Manage campaigns and ad spend', ''],
   'admin.users': ['Admin', 'Manage users and roles', ''],
@@ -150,5 +156,5 @@ export const DEFAULT_ROLES: Role[] = [
   { key: 'agent', name: 'Sales agent', description: 'Works on their own leads and quotes. Cannot see margins.', system: true,
     permissions: ['leads.edit', 'itineraries.create', 'bookings.manage', 'payments.record'] },
   { key: 'accounts', name: 'Accounts', description: 'Handles bookings and payments across the team.', system: true,
-    permissions: ['leads.view_all', 'itineraries.view_all', 'costing.view', 'bookings.manage', 'payments.record', 'reports.view'] },
+    permissions: ['leads.view_all', 'itineraries.view_all', 'costing.view', 'bookings.manage', 'payments.record', 'invoices.manage', 'reports.view'] },
 ]

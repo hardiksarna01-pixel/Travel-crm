@@ -168,7 +168,7 @@ bookings.get('/', async (c) => {
   const { rows } = await c.get('db').query(`SELECT b.*, COALESCE((SELECT sum(amount) FROM payments p WHERE p.booking_id = b.id),0) AS paid FROM bookings b ${w.sql} ORDER BY b.created_at DESC LIMIT 500`, w.params)
   return c.json({ bookings: rows.map((r) => bOut(c, r)) })
 })
-bookings.get('/:id', async (c) => { const b = await getBooking(c, c.req.param('id')); return c.json({ ...bOut(c, b), payments: (await c.get('db').query('SELECT * FROM payments WHERE booking_id = $1 ORDER BY paid_at DESC, created_at DESC', [b.id])).rows }) })
+bookings.get('/:id', async (c) => { const b = await getBooking(c, c.req.param('id')); if (!b.email && b.lead_id) b.email = (await c.get('db').query('SELECT email FROM leads WHERE id = $1', [b.lead_id])).rows[0]?.email || ''; return c.json({ ...bOut(c, b), payments: (await c.get('db').query('SELECT * FROM payments WHERE booking_id = $1 ORDER BY paid_at DESC, created_at DESC', [b.id])).rows }) })
 bookings.post('/', async (c) => {
   need(c, 'bookings.manage'); const d = await body(c, bookingSchema.required({ brand_id: true, customer: true, total: true })), me = c.get('me'); needBrand(c, d.brand_id)
   const lead = d.lead_id ? await getLead(c, d.lead_id) : null; if (d.itinerary_id) await getItinerary(c, d.itinerary_id)
@@ -191,7 +191,7 @@ bookings.post('/', async (c) => {
 bookings.patch('/:id', async (c) => {
   need(c, 'bookings.manage'); const b = await getBooking(c, c.req.param('id')), d = await body(c, bookingSchema), w = new Where(), p: Row = { ...d, schedule: d.schedule && JSON.stringify(d.schedule) }
   if (!can(c.get('me'), 'costing.view')) delete p.cost
-  const set = setClause(w, p, ['customer', 'phone', 'destination', 'start_date', 'end_date', 'total', 'cost', 'status', 'notes', 'schedule']); if (!set.length) return c.json(bOut(c, b))
+  const set = setClause(w, p, ['customer', 'phone', 'email', 'destination', 'start_date', 'end_date', 'total', 'cost', 'status', 'notes', 'schedule']); if (!set.length) return c.json(bOut(c, b))
   const r = (await c.get('db').query(`UPDATE bookings SET ${set.join(', ')} WHERE id = ${w.p(b.id)} RETURNING *`, w.params)).rows[0]
   if (d.status === 'cancelled' && b.status !== 'cancelled') await audit(c, 'Cancelled booking', `#${b.ref} ${b.customer}`)
   return c.json({ ...bOut(c, r), paid: b.paid })

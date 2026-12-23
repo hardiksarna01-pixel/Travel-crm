@@ -4,7 +4,7 @@ import type { Brand, Me, Permission, Role, Settings, User } from '../../shared/t
 import { payFor } from '../../shared/pay'
 import { api } from './api'
 
-export interface Boot { me: Me; users: Pick<User, 'id' | 'name' | 'role' | 'active' | 'all_brands' | 'brand_ids'>[]; brands: Brand[]; roles: Role[]; settings: Settings; ai: boolean; sample: boolean }
+export interface Boot { me: Me; users: Pick<User, 'id' | 'name' | 'role' | 'active' | 'all_brands' | 'brand_ids'>[]; brands: Brand[]; roles: Role[]; settings: Settings; ai: boolean; sample: boolean; /** Sending address for each website that can send email. */ mail: Record<string, string> }
 interface Ctx extends Boot { can: (p: Permission) => boolean; brandId: string; setBrandId: (id: string) => void; brand: (id?: string | null) => Brand | undefined; userName: (id?: string | null) => string; reload: () => Promise<unknown> }
 const C = createContext<Ctx>(null!)
 export const useApp = () => useContext(C)
@@ -59,7 +59,7 @@ export function usePulse() {
   }, [q.data, qc])
   return q.data
 }
-export const EVENT: Record<string, string> = { created: 'new enquiry', reenquiry: 'enquired again', viewed: 'opened their itinerary', accepted: 'accepted the quote', change_request: 'asked for changes' }
+export const EVENT: Record<string, string> = { created: 'new enquiry', reenquiry: 'enquired again', viewed: 'opened their itinerary', accepted: 'accepted the quote', change_request: 'asked for changes', feedback: 'gave feedback' }
 
 export function useDebounced<T>(v: T, ms = 250) { const [d, set] = useState(v); useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t) }, [v, ms]); return d }
 export function ago(d?: string | null) {

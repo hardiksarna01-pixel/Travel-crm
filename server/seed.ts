@@ -3,6 +3,8 @@ import { insert } from './db'
 import { token } from './auth'
 import { DEFAULT_ROLES, DEFAULT_SETTINGS, type Brand, type Settings } from '../shared/types'
 import { buildFromDestination, findDestination } from '../shared/destinations'
+import { DEFAULT_FORMS, readAnswers } from '../shared/feedback'
+import { invoiceSum, newInvoice } from '../shared/invoice'
 import { quoteTotal } from '../shared/pricing'
 import { addDays, phoneDigits, todayIST, uid } from '../shared/format'
 
@@ -13,7 +15,7 @@ export const PALETTE: [string, string][] = [['#8A1F55', '#F2A21B'], ['#0B7A75', 
 
 export function brandData(over: Partial<Brand> = {}) {
   return {
-    tagline: '', color: '#8A1F55', accent: '#F2A21B', logo_id: null, scene: 'voyage', theme: 'essential', phone: '', whatsapp: '', email: '', address: '', gstin: '', pay_ids: [],
+    tagline: '', color: '#8A1F55', accent: '#F2A21B', logo_id: null, scene: 'voyage', theme: 'essential', phone: '', whatsapp: '', email: '', address: '', gstin: '', legal_name: '', review_url: '', pay_ids: [],
     quote_prefix: 'TD', payment_terms: PAY, cancellation: CANCEL, terms: '', assign_mode: 'round_robin', assign_user_ids: [], ...over,
   }
 }
@@ -29,9 +31,9 @@ export async function seedBase(q: Q) {
   for (const r of DEFAULT_ROLES) await q.query('INSERT INTO roles (key,name,description,permissions,system) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING', [r.key, r.name, r.description, JSON.stringify(r.permissions), r.system])
   await q.query('INSERT INTO settings (id,data) VALUES (1,$1) ON CONFLICT DO NOTHING', [JSON.stringify(DEFAULT_SETTINGS)])
   const list: [string, string, string, Partial<Brand>][] = [
-    ['travdeals', 'TravDeals', 'www.travdeals.in', { quote_prefix: 'TD', scene: 'voyage', theme: 'signature' }],
-    ['dubaiholidays', 'Dubai Holidays', 'www.dubaiholidays.co.in', { quote_prefix: 'DH', color: '#0B7A75', accent: '#F2B33D', scene: 'dubai', theme: 'signature' }],
-    ['corbetsafari', 'Corbet Safari', 'corbetsafari', { quote_prefix: 'CS', color: '#2F6B3A', accent: '#E9A23B', scene: 'jungle', theme: 'wilderness' }],
+    ['travdeals', 'TravDeals', 'www.travdeals.in', { quote_prefix: 'TD', scene: 'voyage', theme: 'signature', color: '#039179', accent: '#1A4A8E', phone: '+91 98112 02030', whatsapp: '+91 98112 02030', email: 'support@travdeals.in', address: 'Delhi 110034' }],
+    ['dubaiholidays', 'Dubai Holidays', 'www.dubaiholidays.co.in', { quote_prefix: 'DH', color: '#A9442D', accent: '#2E6143', scene: 'dubai', theme: 'signature', phone: '+91 99109 57738', whatsapp: '+91 99109 57738', email: 'support@travdeals.in', address: '121, 1st floor, MP Mall, Pitampura, New Delhi 110034' }],
+    ['corbetsafari', 'Corbet Safari', 'corbetsafari.com', { quote_prefix: 'CS', color: '#1D5D35', accent: '#F97015', scene: 'jungle', theme: 'wilderness', phone: '+91 99109 57738', whatsapp: '+91 99109 57738', email: 'info@corbetsafari.com', address: 'Ranikhet Road, Ramnagar, Uttarakhand 244715' }],
   ]
   for (const [slug, name, domain, d] of list) await q.query('INSERT INTO brands (id,slug,name,domain,data,capture_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING', [uid(), slug, name, domain, JSON.stringify(brandData(d)), token(12)])
 }
@@ -59,6 +61,7 @@ export async function loadSample(q: Q, adminId: string) {
     const utm = `${b.slug}-${p === 'Google Ads' ? 'search' : 'reels'}-winter`
     camps.push(await insert(q, 'campaigns', { id: uid(), brand_id: b.id, name: `${b.name} winter ${p === 'Google Ads' ? 'search' : 'reels'}`, utm_campaign: utm, platform: p, spend: 18000 + Math.round(r() * 40) * 1000, start_date: addDays(todayIST(), -60), is_sample: true }))
   }
+  const done: any[] = []
   for (let i = 0; i < 84; i++) {
     const b = pick([...brands, brands[0], brands[1] || brands[0]]), age = Math.floor(r() ** 1.3 * 60), created = new Date(now - age * DAY - r() * DAY * 0.8)
     const dest = b.scene === 'dubai' ? 'Dubai' : b.scene === 'jungle' ? 'Jim Corbett' : pick(general)
@@ -66,7 +69,8 @@ export async function loadSample(q: Q, adminId: string) {
     const adults = pick([2, 2, 2, 3, 4, 6]), children = pick([0, 0, 1, 2]), owner = status === 'new' && r() < .4 ? null : pick(owners)
     const camp = r() < .6 ? pick(camps.filter((c) => c.brand_id === b.id)) : null
     const phone = `+91 90000 ${String(10000 + i * 37).slice(-5)}`, value = Math.round((price[dest] * (adults + children * .6) * (0.85 + r() * .4)) / 500) * 500
-    const travel = addDays(todayIST(), 6 + Math.floor(r() * 90)), id = uid(), last = new Date(Math.min(now, +created + r() * age * DAY * .8))
+    // Older bookings have already travelled, so they can have feedback and an invoice.
+    const ahead = 6 + Math.floor(r() * 90), back = status === 'won' && age > 20, travel = addDays(todayIST(), back ? -Math.round(age / 2) - 3 : ahead), id = uid(), last = new Date(Math.min(now, +created + r() * age * DAY * .8))
     const nm = names[i % names.length]
     const d = findDestination(dest)!, touched = status !== 'new'
     await insert(q, 'leads', { id, brand_id: b.id, name: nm, phone, phone_norm: phoneDigits(phone), city: pick(cities), destination: dest, travel_date: travel, nights: d.nights, adults, children, budget: r() < .5 ? Math.round(value / 10000) * 10000 : null,
@@ -84,16 +88,24 @@ export async function loadSample(q: Q, adminId: string) {
       await insert(q, 'itineraries', { id: iid, brand_id: b.id, lead_id: id, owner_id: owner, title: doc.title, destination: dest, status: status === 'won' ? 'accepted' : views ? 'viewed' : 'sent', theme: b.theme, doc: JSON.stringify(doc),
         costing: JSON.stringify({ items: [{ id: uid(), label: 'Land package', amount: Math.round(total * .8) }], markup_pct: 15 }), total, view_count: views, last_viewed_at: views ? last : null, is_sample: true, created_at: last, updated_at: last })
       if (status === 'won') {
-        const paid = r() < .4 ? total : Math.round(total * .3), bid = uid()
+        const paid = r() < .4 || back ? total : Math.round(total * .3), bid = uid()
         await insert(q, 'bookings', { id: bid, lead_id: id, itinerary_id: iid, brand_id: b.id, owner_id: owner, customer: nm, phone, destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, cost: Math.round(total * .82), is_sample: true, created_at: last,
           schedule: JSON.stringify([{ id: uid(), label: 'Advance', amount: Math.round(total * .3), due: last.toISOString().slice(0, 10) }, { id: uid(), label: 'Balance', amount: total - Math.round(total * .3), due: addDays(travel, -7) }]) })
+        if (back) done.push({ id: bid, lead_id: id, itinerary_id: iid, brand: b, customer: nm, phone, email: '', destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, paid, owner, doc, city: '' })
         await insert(q, 'payments', { id: uid(), booking_id: bid, amount: paid, mode: pick(['UPI', 'Bank transfer', 'Card']), paid_at: last.toISOString().slice(0, 10), user_id: owner })
       }
     }
   }
+  const f = DEFAULT_FORMS[0], best = ['Our driver knew every good dhaba on the way.', 'The room had the view we were promised.', 'Everything was on time. My parents were very comfortable.', 'The kids still talk about it.'], better = ['Breakfast could start earlier.', 'One hotel was far from the market.', 'Nothing really.', '']
+  for (const [i, b] of done.entries()) {
+    const inv = newInvoice(b, b.brand, settings, 'tax', b.doc), t = invoiceSum(inv), n = i % 5 === 3 ? 3 : i % 3 === 1 ? 4 : 5, at = new Date(Math.min(now, +new Date(b.end_date) + 2 * DAY)), near = (k: number) => Math.max(1, Math.min(5, n + (((i + k) % 3) - 1)))
+    await insert(q, 'invoices', { id: uid(), kind: 'tax', series: 'SAMPLE/', seq: i + 1, number: `SAMPLE/${String(i + 1).padStart(4, '0')}`, brand_id: b.brand.id, booking_id: b.id, issued_on: b.start_date, doc: JSON.stringify(inv), taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, igst: t.igst, tcs: t.tcs, total: t.total, token: token(16), user_id: b.owner, is_sample: true })
+    const ans = i % 6 === 5 ? null : readAnswers(f, { overall: n, hotels: near(1), transport: near(2), sights: near(0), team: 5, best: best[i % 4], better: better[i % 4], nps: n * 2 - (i % 2) })
+    await insert(q, 'feedback', { id: uid(), token: token(16), form_id: f.id, form_name: f.name, brand_id: b.brand.id, booking_id: b.id, lead_id: b.lead_id, customer: b.customer, phone: b.phone, user_id: b.owner, is_sample: true, created_at: at, ...(ans ? { opened_at: at, done_at: at, answers: JSON.stringify(ans.answers), rating: ans.rating, nps: ans.nps, publish: n > 3 && i % 2 === 0 } : {}) })
+  }
 }
 export async function clearSample(q: Q) {
   await q.query('DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE is_sample)')
-  for (const t of ['bookings', 'itineraries', 'leads', 'campaigns']) await q.query(`DELETE FROM ${t} WHERE is_sample`)
+  for (const t of ['invoices', 'feedback', 'bookings', 'itineraries', 'leads', 'campaigns']) await q.query(`DELETE FROM ${t} WHERE is_sample`)
   await q.query('DELETE FROM users WHERE is_sample')
 }

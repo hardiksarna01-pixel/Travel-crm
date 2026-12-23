@@ -3,6 +3,14 @@ import { createApp, normaliseLead } from '../server/app'
 import { connectLocal, type Db } from '../server/db'
 import { buildFromDestination, DESTINATIONS } from '../shared/destinations'
 import { DEFAULT_SETTINGS } from '../shared/types'
+import { createServer, type AddressInfo } from 'node:net'
+import { DEFAULT_EMAILS } from '../shared/email'
+import { DEFAULT_FORMS } from '../shared/feedback'
+import { todayIST } from '../shared/format'
+import { finYear } from '../shared/invoice'
+
+/** Made up. Only its check digit is real. */
+const GSTIN = '07ABCDE1234F1Z2'
 
 let db: Db, app: ReturnType<typeof createApp>
 const client = () => {
@@ -161,5 +169,74 @@ describe('admin tools and reports', () => {
   })
   it('stores images and rejects other files', async () => {
     const up = (b: Uint8Array) => app.request('/api/library?name=x', { method: 'POST', body: b as any, headers: { 'x-crm': '1' } }); expect((await up(new Uint8Array([1, 2]))).status).toBe(401)
+  })
+})
+
+describe('invoices, feedback and email', () => {
+  let bk: any, lead: any, P = ''
+  const line = (rate: number) => [{ id: 'l1', label: 'Dubai tour package', detail: '', sac: '998555', qty: 1, rate }]
+  const doc = (over = {}) => ({ seller: { name: 'Forged', address: '', state: '', gstin: '', phone: '', email: '' }, buyer: { name: 'Meera', address: '', state: '27', gstin: '', phone: '', email: '' }, lines: line(105000), discount: 0, gst_mode: 'included', gst_pct: 5, tcs_pct: 0, trip: '', note: '', due_on: '', received: 0, show_pay: true, against: '', against_date: '', ...over })
+  const mk = (c: ReturnType<typeof client>, kind: string, d = {}, x = {}) => c.post('/invoices', { kind, brand_id: brands[0].id, booking_id: bk.id, issued_on: todayIST(), doc: doc(d), ...x })
+  beforeAll(async () => {
+    P = brands[0].quote_prefix; lead = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Meera', phone: '9876501234', email: 'meera@example.com', owner_id: agentId })).body
+    bk = (await admin.post('/bookings', { brand_id: brands[0].id, lead_id: lead.id, customer: 'Meera', phone: '9876501234', destination: 'Dubai', total: 105000, start_date: null, end_date: null, schedule: [] })).body
+  })
+  it('charges no GST until the company has a valid GSTIN', async () => {
+    const r = await mk(admin, 'tax'); expect(r.status).toBe(400)
+    expect((await admin.put('/admin/settings', { ...DEFAULT_SETTINGS, gstin: '07AAPFU0939F1ZQ' })).status).toBe(400)
+    const { pay, ...s } = DEFAULT_SETTINGS; void pay; expect((await admin.put('/admin/settings', { ...s, legal_name: 'Trav Pvt Ltd', gstin: GSTIN, state: '07' })).status).toBe(200)
+  })
+  it('numbers in order, splits tax by state and keeps issued invoices fixed', async () => {
+    expect((await mk(agent, 'tax')).status).toBe(403)
+    const [a, b] = await Promise.all([mk(admin, 'tax'), mk(admin, 'tax', { buyer: { name: 'Meera', address: '', state: '07', gstin: '', phone: '', email: '' } })])
+    const n = [a, b].map((x) => x.body.number).sort(); expect(n).toEqual([`${P}/${finYear(todayIST())}/0001`, `${P}/${finYear(todayIST())}/0002`]); expect(n[0].length).toBeLessThanOrEqual(16)
+    expect(a.body).toMatchObject({ taxable: 100000, igst: 5000, cgst: 0, total: 105000 }); expect(b.body).toMatchObject({ igst: 0, cgst: 2500, sgst: 2500, total: 105000 })
+    expect(a.body.doc.seller.name).toBe('Trav Pvt Ltd') // never what the browser sent
+    expect((await admin.patch(`/invoices/${a.body.id}`, { kind: 'proforma', brand_id: brands[0].id, booking_id: bk.id, issued_on: todayIST(), doc: doc() })).status).toBe(400)
+    expect((await mk(admin, 'tax', {}, { issued_on: '2020-01-01' })).status).toBe(200) // another financial year, its own series
+    expect((await mk(admin, 'tax', {}, { issued_on: '2099-01-01' })).status).toBe(400)
+    expect((await mk(admin, 'credit', { against: a.body.number, lines: line(200000) })).status).toBe(400)
+    const c = await mk(admin, 'credit', { against: a.body.number, lines: line(5000) }); expect(c.body.number).toContain(`${P}/CN`)
+    expect((await admin.post(`/invoices/${a.body.id}/cancel`, { reason: 'Wrong name' })).status).toBe(400)
+    expect((await admin.post(`/invoices/${b.body.id}/cancel`, { reason: 'Duplicate' })).status).toBe(200)
+    expect((await mk(admin, 'tax')).body.number).toBe(`${P}/${finYear(todayIST())}/0003`) // a cancelled number is not used again
+    expect((await agent.get('/invoices')).body.invoices.length).toBeGreaterThan(3); expect((await other.get('/invoices')).body.invoices).toHaveLength(0)
+    expect((await other.get(`/invoices/${a.body.id}`)).status).toBe(404)
+    const pub = (await anon.get(`/public/invoice/${a.body.token}`)).body; expect(pub.invoice.number).toBe(a.body.number); expect(JSON.stringify(pub)).not.toContain('user_id'); expect((await anon.get('/public/invoice/nope')).status).toBe(404)
+  })
+  it('edits a proforma', async () => {
+    const p = (await mk(agent, 'proforma')).status; expect(p).toBe(403)
+    const r = (await mk(admin, 'proforma')).body; expect(r.number).toContain(`${P}/PI`)
+    expect((await admin.patch(`/invoices/${r.id}`, { kind: 'proforma', brand_id: brands[0].id, booking_id: bk.id, issued_on: todayIST(), doc: doc({ lines: line(52500) }) })).body.total).toBe(52500)
+  })
+  it('collects feedback once, warns on low ratings and never leaks', async () => {
+    const l = (await agent.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).body; expect((await agent.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).body.token).toBe(l.token)
+    expect((await other.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).status).toBe(404)
+    const seen = (await anon.get(`/public/feedback/${l.token}`)).body; expect(seen.name).toBe('Meera'); expect(JSON.stringify(seen)).not.toContain('98765')
+    expect((await anon.post(`/public/feedback/${l.token}`, { answers: { hotels: 9 } })).status).toBe(400)
+    expect((await anon.post(`/public/feedback/${l.token}`, { answers: { overall: 2, better: 'The car was late', nps: 3 } })).status).toBe(200)
+    expect((await anon.post(`/public/feedback/${l.token}`, { answers: { overall: 5 } })).status).toBe(409)
+    const full = (await agent.get(`/leads/${lead.id}`)).body; expect(full.activities.some((a: any) => a.type === 'feedback' && a.body.includes('late'))).toBe(true); expect(full.tasks.some((t: any) => t.title.includes('2 of 5'))).toBe(true)
+    expect((await agent.get('/feedback')).body.feedback).toHaveLength(1); expect((await other.get('/feedback')).body.feedback).toHaveLength(0)
+    const open = `/public/feedback/trip~${brands[1].slug}`; expect((await anon.get(open)).body.open).toBe(true)
+    expect((await anon.post(open, { answers: { overall: 5 } })).status).toBe(400); expect((await anon.post(open, { name: 'Walk-in', answers: { overall: 5 } })).status).toBe(200); expect((await anon.get('/public/feedback/trip~nope')).status).toBe(404)
+  })
+  it('lets only template managers change emails and forms', async () => {
+    expect((await agent.put('/templates/emails', { emails: [] })).status).toBe(403)
+    expect((await admin.put('/templates/emails', { emails: DEFAULT_EMAILS })).status).toBe(200)
+    const f = DEFAULT_FORMS[0]; expect((await admin.put('/templates/forms', { forms: [{ ...f, questions: [] }] })).status).toBe(400)
+    expect((await admin.put('/templates/forms', { forms: [{ ...f, title: 'Kaisa raha trip?' }] })).status).toBe(200)
+    expect((await admin.get('/boot')).body.settings.forms[0].title).toBe('Kaisa raha trip?'); expect((await admin.get('/boot')).body.settings.legal_name).toBe('Trav Pvt Ltd')
+  })
+  it('sends through SMTP with the site name, reply address and PDF', async () => {
+    const m = { brand_id: brands[0].id, lead_id: lead.id, to: ['meera@example.com'], subject: 'Your trip ₹', html: '<p>Hi</p>', text: 'Hi', files: [{ name: 'Trip.pdf', data: Buffer.from('%PDF-1.4 test').toString('base64') }] }
+    expect((await agent.post('/mail/send', m)).status).toBe(503)
+    let got = ''; const srv = createServer((s) => { let data = false; s.write('220 test\r\n'); s.on('error', () => {}); s.on('data', (d) => { const t = d.toString(); got += t; if (data) { if (got.endsWith('\r\n.\r\n')) { data = false; s.write('250 ok\r\n') } return } if (/^EHLO/i.test(t)) s.write('250 test\r\n'); else if (/^DATA/i.test(t)) { data = true; s.write('354 go\r\n') } else if (/^QUIT/i.test(t)) s.end('221 bye\r\n'); else s.write('250 ok\r\n') }) })
+    await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok)); process.env.SMTP_URL = `smtp://127.0.0.1:${(srv.address() as AddressInfo).port}`; process.env.MAIL_FROM = 'hello@example.com'
+    try {
+      expect((await agent.post('/mail/send', m)).status).toBe(200); expect(got).toContain('hello@example.com'); expect(got).toContain('RCPT TO:<meera@example.com>'); expect(got).toMatch(/filename=Trip\.pdf/); expect(got).toMatch(/Reply-To: /)
+      expect((await other.post('/mail/send', { ...m, brand_id: brands[1].id })).status).toBe(404); expect((await agent.post('/mail/send', { ...m, to: ['a@b.com\r\nBcc: x@y.com'] })).status).toBe(400)
+      expect((await agent.get(`/leads/${lead.id}`)).body.activities.some((a: any) => a.type === 'email' && a.body.includes('Trip.pdf'))).toBe(true)
+    } finally { delete process.env.SMTP_URL; delete process.env.MAIL_FROM; srv.close() }
   })
 })

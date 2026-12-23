@@ -140,3 +140,13 @@ export function nextDue(bk: Pick<Booking, 'schedule' | 'paid' | 'total'>): { lab
   const bal = bk.total - bk.paid
   return bal > 0 ? { label: 'Balance', amount: bal, due: '' } : null
 }
+
+/** Short notes that carry a link: an invoice or a feedback form. */
+export function waLink(kind: 'invoice' | 'feedback', o: { lang: WaLang; name: string; destination: string; link: string; brand: Pick<Brand, 'name' | 'phone'>; agent?: string; number?: string; total?: number }): string {
+  const hi = o.lang === 'hinglish', n = first(o.name), d = o.destination ? ` ${b(o.destination)}` : ''
+  const hello = hi ? `Namaste${n ? ` ${n} ji` : ''}! 🙏` : `Hi${n ? ` ${n}` : ''}! 👋`
+  const text = kind === 'invoice'
+    ? hi ? `Aapke${d} trip ka invoice ${b(o.number || '')} (${money(o.total || 0)}) yahan hai:` : `Here is invoice ${b(o.number || '')} for your${d} trip (${money(o.total || 0)}):`
+    : hi ? `Umeed hai aapka${d} trip achha raha. Do minute nikaal kar bata dijiye kaisa laga:` : `Welcome back! We hope you enjoyed your${d} trip. Could you take two minutes to tell us how it went?`
+  return [hello, '', text, o.link, '', ...(o.agent ? [o.agent] : []), b(o.brand.name) + (o.brand.phone ? `  ${o.brand.phone}` : '')].join('\n')
+}

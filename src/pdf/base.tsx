@@ -6,12 +6,15 @@ import type { Brand, ItineraryDoc, PriceOption, SceneKey, ThemeKey } from '../..
 import { addDays, fmtDate, lines, money, pax, phoneDigits, plural } from '../../shared/format'
 import { payName, payRows, upiLink } from '../../shared/pay'
 import { coverRef, dayPics, isBuiltIn, photoCredits, photoPath, type Pic as PicRef } from '../../shared/photos'
+import { deep } from '../../shared/color'
 import { priceNote, priceOption, type Price } from '../../shared/pricing'
 import { daySceneFor } from '../art/match'
 import { scene } from '../art/scenes'
 
 export type PdfBrand = Pick<Brand, 'name' | 'domain' | 'tagline' | 'color' | 'accent' | 'logo_id' | 'phone' | 'whatsapp' | 'email' | 'address' | 'gstin' | 'pay' | 'terms' | 'quote_prefix'>
 export interface TripPdf { doc: ItineraryDoc; brand: PdfBrand; theme: ThemeKey; ref: number; agent: { name: string; phone: string }; base: string }
+
+export { contrast, deep, mix } from '../../shared/color'
 
 let ready = false
 export function fonts(base: string) {
@@ -24,14 +27,6 @@ export function fonts(base: string) {
   Font.registerHyphenationCallback((w) => [w])
 }
 export const F = (name: string) => [name, 'Hind']
-
-/* ---------- colour ---------- */
-const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
-export const mix = (a: string, b: string, t: number) => { const x = rgb(a), y = rgb(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('') }
-const lum = (h: string) => { const [r, g, b] = rgb(h).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
-export const contrast = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) }
-/** Darkens a brand colour until text in it is readable on a light page. */
-export function deep(c: string, bg = '#ffffff', min = 5) { let x = c; for (let i = 0; i < 20 && contrast(x, bg) < min; i++) x = mix(x, '#1a0d12', 0.09); return x }
 
 /* ---------- data ---------- */
 const tidy = (s: string) => s.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3✓✔★☆]/gu, (c) => (/[©®™\d#*]/.test(c) ? c : '')).replace(/\s*(?:→|➔|➜|»)\s*/g, ' – ').replace(/[ \t]{2,}/g, ' ').trim()

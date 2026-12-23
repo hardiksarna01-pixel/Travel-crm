@@ -3,5 +3,5 @@ if (import.meta.env.DEV) (globalThis as { window?: unknown }).window ??= globalT
 const pdf = import('./index')
 self.onmessage = async (e: MessageEvent) => {
   const { id, kind, data } = e.data
-  try { const m = await pdf; self.postMessage({ id, blob: await (kind === 'trip' ? m.tripPdf(data) : m.receiptPdf(data)) }) } catch (x) { self.postMessage({ id, error: x instanceof Error ? x.message : String(x) }) }
+  try { const m = await pdf; self.postMessage({ id, blob: await (kind === 'trip' ? m.tripPdf(data) : kind === 'invoice' ? m.invoicePdf(data) : m.receiptPdf(data)) }) } catch (x) { self.postMessage({ id, error: x instanceof Error ? x.message : String(x) }) }
 }

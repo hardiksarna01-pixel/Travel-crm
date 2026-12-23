@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { gstinProblem, stateName } from '../shared/invoice'
 import { payName, payProblem } from '../shared/pay'
 import { ALL_PERMISSIONS, PRIORITIES, STAGES } from '../shared/types'
 
@@ -42,10 +43,13 @@ export const docSchema = z.object({
 export const costingSchema = z.object({ items: z.array(z.object({ id, label: txt(120), amount: amt.default(0) })).max(60), markup_pct: z.coerce.number().min(-100).max(500) })
 export const theme = z.enum(['essential', 'postcard', 'signature', 'maharaja', 'wilderness'])
 
+const gstin = s(20).transform((x) => x.toUpperCase().replace(/\s/g, '')).superRefine((x, c) => { const p = x && gstinProblem(x); if (p) c.addIssue({ code: 'custom', message: p }) })
+const weburl = s(400).refine((x) => !x || /^https:\/\/[^\s]+\.[^\s]+$/.test(x), 'Paste a full link that starts with https://')
+const stateCode = s(2).refine((x) => !x || !!stateName(x), 'Choose a state from the list.')
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #7A1F4F')
 export const brandSchema = z.object({
   name: s(80).min(1), domain: s(160), tagline: s(160), color: hex, accent: hex, logo_id: id.nullable(), scene: docSchema.shape.scene.unwrap(), theme,
-  phone: s(40), whatsapp: s(40), email: s(160), address: s(400), gstin: s(20), pay_ids: z.array(id).max(60), quote_prefix: s(8),
+  phone: s(40), whatsapp: s(40), email: s(160), address: s(400), gstin, legal_name: s(120), review_url: weburl, pay_ids: z.array(id).max(60), quote_prefix: s(8),
   payment_terms: s(3000), cancellation: s(3000), terms: s(3000), assign_mode: z.enum(['round_robin', 'manual']), assign_user_ids: z.array(id).max(200), active: z.boolean(),
 }).partial()
 
@@ -56,15 +60,36 @@ export const userSchema = z.object({
 export const roleSchema = z.object({ name: s(40).min(1), description: s(200).default(''), permissions: z.array(z.enum(ALL_PERMISSIONS as [string, ...string[]])) })
 export const settingsSchema = z.object({
   company_name: s(80).min(1), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), quote_valid_days: int(1, 180), first_response_mins: int(1, 10000), auto_followup_days: int(0, 60),
-})
+  legal_name: s(120), gstin, address: s(400), state: stateCode, sac: s(8), invoice_note: s(600),
+}).partial()
 const payMethod = z.object({ id, kind: z.enum(['bank', 'upi', 'link', 'other']), label: txt(60), on: z.boolean(), holder: txt(120), bank: txt(80), branch: txt(80), account: txt(40), type: txt(40), ifsc: txt(20), swift: txt(20), upi: txt(80), url: txt(400), note: txt(400) }).superRefine((m, c) => { const e = payProblem(m); if (e) c.addIssue({ code: 'custom', message: `${payName(m)}: ${e}` }) })
 export const paySchema = z.object({ pay: z.array(payMethod).max(40) })
 export const taskSchema = z.object({ lead_id: id.nullable(), owner_id: id, title: s(200).min(1), type: s(20), due_at: z.string().datetime({ offset: true }), done: z.boolean() }).partial()
 export const bookingSchema = z.object({
-  lead_id: id.nullable(), itinerary_id: id.nullable(), brand_id: id, owner_id: id.nullable(), customer: s(120).min(1), phone: s(30), destination: s(120), start_date: date, end_date: date,
+  lead_id: id.nullable(), itinerary_id: id.nullable(), brand_id: id, owner_id: id.nullable(), customer: s(120).min(1), phone: s(30), email: s(160), destination: s(120), start_date: date, end_date: date,
   total: amt, cost: amt, status: z.enum(['confirmed', 'travelling', 'completed', 'cancelled']), notes: s(4000),
   schedule: z.array(z.object({ id, label: txt(80), amount: amt, due: txt(10) })).max(12),
 }).partial()
 export const paymentSchema = z.object({ amount: z.coerce.number().positive('Enter an amount').max(1e10), mode: s(40), account: txt(80), reference: txt(80), paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: txt(300) })
 export const campaignSchema = z.object({ brand_id: id, name: s(120).min(1), utm_campaign: s(160).min(1), platform: s(40), spend: amt, start_date: date, end_date: date, active: z.boolean() }).partial()
 export const password = z.string().min(8, 'Use at least 8 characters').max(200)
+
+const party = z.object({ name: txt(160), address: txt(500), state: stateCode.default(''), gstin: gstin.default(''), phone: txt(40), email: txt(160) })
+export const invoiceSchema = z.object({
+  kind: z.enum(['proforma', 'tax', 'credit']), brand_id: id, booking_id: id.nullable(), issued_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the invoice date.'),
+  doc: z.object({
+    seller: party, buyer: party, lines: z.array(z.object({ id, label: txt(200), detail: txt(400), sac: txt(8), qty: z.coerce.number().min(0).max(1e5), rate: z.coerce.number().min(0).max(1e10) })).max(40), discount: amt,
+    gst_mode: z.enum(['included', 'extra', 'none']), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), trip: txt(300), note: txt(1000), due_on: txt(10), received: amt, show_pay: z.boolean(), against: txt(40), against_date: txt(10),
+  }),
+})
+const words = z.object({ subject: s(200), body: s(8000), button: s(60) })
+export const emailsSchema = z.object({ emails: z.array(z.object({ id, name: s(80).min(1, 'Give the template a name.'), use: z.enum(['lead', 'quote', 'booking', 'invoice', 'feedback']), on: z.boolean(), photo: z.boolean(), link: z.enum(['none', 'trip', 'invoice', 'feedback', 'website', 'whatsapp']), en: words, hi: words })).max(60) })
+export const formsSchema = z.object({ forms: z.array(z.object({
+  id: z.string().regex(/^[a-z0-9]{2,40}$/), name: s(80).min(1, 'Give the form a name.'), title: s(160).min(1, 'Give the form a heading.'), intro: s(600), thanks: s(600), consent: z.boolean(), review: z.boolean(),
+  questions: z.array(z.object({ id: z.string().regex(/^[a-z0-9]{2,40}$/), label: s(200).min(1, 'Every question needs text.'), kind: z.enum(['stars', 'scale', 'choice', 'yesno', 'text']), options: z.array(s(100).min(1)).max(12), required: z.boolean() }).refine((x) => x.kind !== 'choice' || x.options.length > 1, 'A pick-one question needs at least two choices.')).min(1, 'Add at least one question.').max(25),
+})).max(20) })
+export const mailSchema = z.object({
+  brand_id: id, lead_id: id.nullable().default(null), booking_id: id.nullable().default(null), itinerary_id: id.nullable().default(null),
+  to: z.array(z.string().trim().email('Check the email address.')).min(1, 'Add an email address.').max(5), subject: s(200).min(1, 'Add a subject.'), html: z.string().min(1).max(200000), text: z.string().max(40000), label: txt(80),
+  files: z.array(z.object({ name: s(120).min(1), data: z.string().max(6e6).regex(/^[A-Za-z0-9+/=]*$/) })).max(3).default([]),
+})

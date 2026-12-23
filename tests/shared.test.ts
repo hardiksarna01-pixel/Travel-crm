@@ -1,3 +1,5 @@
+import { DEFAULT_EMAILS, emailHtml, emailIn, fillEmail, SAMPLE_FACTS } from '../shared/email'
+import { gstinProblem } from '../shared/invoice'
 import { describe, expect, it } from 'vitest'
 import { daySceneFor } from '../src/art/match'
 import { buildFromDestination, DESTINATIONS } from '../shared/destinations'
@@ -34,4 +36,17 @@ describe('pictures', () => {
   })
   it('keeps to illustrations when asked', () => { const d = build('goa'); d.pictures = 'art'; expect(coverRef(d)).toBeNull(); expect(dayPics(d).every((x) => !x.main && !x.cards.length)).toBe(true) })
   it('has unique photos, each with its credit', () => { expect(new Set(PHOTOS.map((p) => p.id)).size).toBe(PHOTOS.length); for (const p of PHOTOS) { expect(p.by && p.lic && p.url, p.id).toBeTruthy(); expect(p.lic, p.id).not.toMatch(/\b(NC|ND)\b/) } })
+})
+
+describe('emails', () => {
+  it('drops lines whose detail is missing and escapes guest text', () => {
+    const parts = { brand: { name: 'Dubai Holidays', color: '#A9442D', accent: '#2E6143', domain: 'dubaiholidays.co.in', phone: '', whatsapp: '', email: '', address: '', logo_id: null, pay: [] } as any, origin: 'https://crm.example', facts: SAMPLE_FACTS }
+    for (const t of DEFAULT_EMAILS) for (const l of ['en', 'hinglish'] as const) {
+      const w = emailIn(t, l), full = fillEmail(w.body, { ...SAMPLE_FACTS, website: 'X', agent: 'Y', agent_phone: '1' }), bare = fillEmail(w.body, { guest: 'Ravi', website: 'X', agent: 'Y' })
+      expect(full + bare + fillEmail(w.subject, {}, true)).not.toMatch(/\{\w+\}/); expect(fillEmail(w.subject, {}, true).trim()).not.toBe('')
+      expect(emailHtml(fillEmail(w.subject, SAMPLE_FACTS, true), full, parts)).not.toMatch(/\{\w+\}|undefined|NaN/)
+    }
+    expect(emailHtml('x', 'Hi <script>alert(1)</script>', parts)).not.toContain('<script>')
+  })
+  it('checks GSTINs', () => { expect(gstinProblem('07ABCDE1234F1Z2')).toBe(''); expect(gstinProblem('07ABCDE1234F1Z0')).not.toBe(''); expect(gstinProblem('99ABCDE1234F1Z5')).not.toBe('') })
 })

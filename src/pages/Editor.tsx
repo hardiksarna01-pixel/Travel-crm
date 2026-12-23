@@ -100,7 +100,7 @@ function Edit({ first, reload }: { first: Itinerary; reload: () => void }) {
           <PdfView input={pdfIn} />
           <p className="text-[13.5px] text-ink3 flex items-center gap-2"><Tag sm b={b} full /> name, colours and logo are used.</p></aside>
       </div>
-      {box === 'send' && <SendBox it={it} doc={doc} brand={b} theme={v.theme} phone={lead.data?.lead.phone || ''} onClose={() => setBox('')} onSent={() => setIt((x) => (x.status === 'draft' ? { ...x, status: 'sent' } : x))} onShare={(share_token) => setIt((x) => ({ ...x, share_token }))} />}
+      {box === 'send' && <SendBox it={it} doc={doc} brand={b} theme={v.theme} lead={lead.data?.lead} phone={lead.data?.lead.phone || ''} onClose={() => setBox('')} onSent={() => setIt((x) => (x.status === 'draft' ? { ...x, status: 'sent' } : x))} onShare={(share_token) => setIt((x) => ({ ...x, share_token }))} />}
       {box === 'book' && <BookForm it={{ ...it, ...v, costing: v.costing }} lead={lead.data?.lead} onClose={() => setBox('')} />}
       {box === 'cover' && <PicPicker title="Cover picture" scene={doc.scene} onClose={() => setBox('')} start={doc.destination} onPhoto={(p) => set((d) => ({ cover_media_id: p.ref, credits: p.credit ? { ...d.credits, [p.ref]: p.credit } : d.credits }))} onScene={(scene) => set({ scene, cover_media_id: 'art' })} />}
     </div>

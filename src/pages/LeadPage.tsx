@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, Ban, CalendarPlus, CircleCheckBig, Eye, FileText, Inbox, Mail, MapPlus, MessageCircle, MoreHorizontal, NotebookPen, Pencil, Phone, PhoneMissed, Send, Shuffle, ThumbsUp, Trash2, UserRound, Users, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, CalendarPlus, CircleCheckBig, Eye, FileText, Inbox, Mail, MapPlus, MessageCircle, MoreHorizontal, NotebookPen, Pencil, Phone, PhoneMissed, ReceiptIndianRupee, Send, Shuffle, Star, ThumbsUp, Trash2, UserRound, Users, Wallet } from 'lucide-react'
 import { STAGE_LABEL, STAGES, type Activity, type Itinerary, type Lead, type Stage, type Task } from '../../shared/types'
 import { fmtDate, money, pax, phoneDigits, plural } from '../../shared/format'
 import { api } from '../lib/api'
 import { ago, clock, oops, toast, useApp } from '../lib/app'
 import { Item, Menu } from '../Shell'
 import { Avatar, Btn, confirmBox, ErrorCard, Heat, Seg, Skel, StageChip, Tag } from '../ui/kit'
+import { EmailBox } from '../ui/EmailBox'
 import { LeadForm } from '../ui/LeadForm'
 import { NewItinerary } from '../ui/NewItinerary'
 import { BookForm } from '../ui/BookForm'
@@ -19,7 +20,7 @@ interface Full { lead: Lead; activities: Activity[]; tasks: Task[]; itineraries:
 const ACT: Record<string, [string, typeof Phone, string]> = {
   created: ['New enquiry', Inbox, 'bg-gold-t text-gold2'], reenquiry: ['Enquired again', Inbox, 'bg-gold-t text-gold2'], note: ['Note', NotebookPen, 'bg-sand text-ink2'], call: ['Call', Phone, 'bg-teal-t text-teal'], no_answer: ['No answer', PhoneMissed, 'bg-chili-t text-chili'],
   whatsapp: ['WhatsApp', MessageCircle, 'bg-leaf-t text-leaf'], email: ['Email', Mail, 'bg-sand text-ink2'], meeting: ['Meeting', Users, 'bg-teal-t text-teal'], stage: ['Stage changed', Shuffle, 'bg-sand text-ink2'], assigned: ['Assigned', UserRound, 'bg-sand text-ink2'], itinerary: ['Itinerary', FileText, 'bg-jamun-t text-jamun'], sent: ['Quote sent', Send, 'bg-jamun-t text-jamun'],
-  viewed: ['Guest opened the quote', Eye, 'bg-teal-t text-teal'], accepted: ['Quote accepted', ThumbsUp, 'bg-leaf-t text-leaf'], change_request: ['Changes requested', Pencil, 'bg-gold-t text-gold2'], task_done: ['Follow-up done', CircleCheckBig, 'bg-leaf-t text-leaf'], booked: ['Booked', CircleCheckBig, 'bg-leaf-t text-leaf'], payment: ['Payment', Wallet, 'bg-leaf-t text-leaf'],
+  viewed: ['Guest opened the quote', Eye, 'bg-teal-t text-teal'], accepted: ['Quote accepted', ThumbsUp, 'bg-leaf-t text-leaf'], change_request: ['Changes requested', Pencil, 'bg-gold-t text-gold2'], task_done: ['Follow-up done', CircleCheckBig, 'bg-leaf-t text-leaf'], booked: ['Booked', CircleCheckBig, 'bg-leaf-t text-leaf'], payment: ['Payment', Wallet, 'bg-leaf-t text-leaf'], invoice: ['Invoice', ReceiptIndianRupee, 'bg-jamun-t text-jamun'], feedback: ['Guest gave feedback', Star, 'bg-gold-t text-gold2'],
 }
 const LOG = [['note', 'Note'], ['call', 'Call'], ['no_answer', 'No answer'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['meeting', 'Meeting']] as const
 const Fact = ({ l, children }: { l: string; children: ReactNode }) => <div className="flex justify-between gap-4 py-1.5"><dt className="text-ink3 shrink-0">{l}</dt><dd className="text-right min-w-0 break-words">{children || <span className="text-ink3">Not given</span>}</dd></div>
@@ -27,7 +28,7 @@ const Fact = ({ l, children }: { l: string; children: ReactNode }) => <div class
 export default function LeadPage() {
   const { id = '' } = useParams(), { can, brand, users, userName } = useApp(), nav = useNavigate(), qc = useQueryClient()
   const q = useQuery({ queryKey: ['lead', id], queryFn: () => api.get<Full>(`/leads/${id}`) })
-  const [edit, setEdit] = useState(false), [mk, setMk] = useState(false), [lost, setLost] = useState(false), [book, setBook] = useState<{ it?: Itinerary } | null>(null), [type, setType] = useState<(typeof LOG)[number][0]>('note'), [text, setText] = useState(''), [busy, setBusy] = useState(false), [adding, setAdding] = useState(false)
+  const [edit, setEdit] = useState(false), [mk, setMk] = useState(false), [lost, setLost] = useState(false), [book, setBook] = useState<{ it?: Itinerary } | null>(null), [type, setType] = useState<(typeof LOG)[number][0]>('note'), [text, setText] = useState(''), [busy, setBusy] = useState(false), [adding, setAdding] = useState(false), [mail, setMail] = useState(false)
   if (q.isError) return <ErrorCard e={q.error} retry={() => q.refetch()} />
   if (!q.data) return <div className="p-6"><Skel /></div>
   const { lead: l, activities, tasks, itineraries, bookings, others } = q.data, b = brand(l.brand_id), ph = phoneDigits(l.phone), ed = can('leads.edit'), openTasks = tasks.filter((t) => !t.done_at)
@@ -44,7 +45,7 @@ export default function LeadPage() {
         <div className="min-w-0"><div className="flex items-center gap-2.5 flex-wrap"><h1>{l.name}</h1><Heat p={l.priority} /></div><p className="text-ink2 mt-1 flex items-center gap-2 flex-wrap"><Tag b={b} full /><span className="text-ink3">Lead {l.ref}, added {ago(l.created_at)}</span></p></div>
         <div className="flex flex-wrap gap-2">
           {ph && <a className="btn btn-s" href={`tel:+${ph}`} onClick={() => setType('call')}><Phone size={17} />Call</a>}{ph && <a className="btn btn-w" href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" onClick={() => setType('whatsapp')}><MessageCircle size={17} />WhatsApp</a>}
-          {can('itineraries.create') && <Btn kind="p" icon={<MapPlus size={17} />} onClick={() => setMk(true)}>Create itinerary</Btn>}
+          {b && <Btn icon={<Mail size={17} />} onClick={() => setMail(true)}>Email</Btn>}{can('itineraries.create') && <Btn kind="p" icon={<MapPlus size={17} />} onClick={() => setMk(true)}>Create itinerary</Btn>}
           <Menu right label="More actions" w="w-56" button={() => <span className="btn btn-s btn-i"><MoreHorizontal size={18} /></span>}>{(close) => <>{ed && <Item onClick={() => { setEdit(true); close() }}><Pencil size={16} />Edit details</Item>}{can('bookings.manage') && <Item onClick={() => { startBooking(); close() }}><CircleCheckBig size={16} />Confirm booking</Item>}{ed && l.status !== 'lost' && <Item onClick={() => { setLost(true); close() }}><Ban size={16} />Mark as lost</Item>}{can('leads.delete') && <Item onClick={async () => { close(); if (await confirmBox(`Delete ${l.name}?`, 'Notes and follow-ups are deleted too. Itineraries and bookings are kept. This cannot be undone.')) try { await api.del(`/leads/${id}`); refresh(); nav('/leads') } catch (e) { oops(e) } }}><Trash2 size={16} className="text-chili" />Delete lead</Item>}</>}</Menu>
         </div>
       </header>
@@ -75,7 +76,7 @@ export default function LeadPage() {
           {others.length > 0 && <section className="card p-5"><h2 className="text-[17px] mb-1">Same phone number</h2><ul className="divide-y divide-line">{others.map((o) => <li key={o.id}><Link to={`/leads/${o.id}`} className="flex items-center gap-2 py-2.5 hover:text-jamun"><Tag sm b={brand(o.brand_id)} /><span className="grow truncate">{o.destination || o.name}<span className="text-ink3 text-[14px]">, {ago(o.created_at)}</span></span><StageChip s={o.status} label={STAGE_LABEL[o.status]} /></Link></li>)}</ul></section>}
         </aside>
       </div>
-      {edit && <LeadForm lead={l} onClose={() => setEdit(false)} />}{mk && <NewItinerary lead={l} onClose={() => setMk(false)} />}{book && <BookForm lead={l} it={book.it} onClose={() => setBook(null)} />}
+      {mail && <EmailBox brand={b!} lead={l} itId={itineraries.find((i) => i.total > 0)?.id || itineraries[0]?.id} start={itineraries.some((i) => i.status !== 'draft') ? 'follow' : itineraries.length ? 'quote' : 'welcome'} onClose={() => setMail(false)} />}{edit && <LeadForm lead={l} onClose={() => setEdit(false)} />}{mk && <NewItinerary lead={l} onClose={() => setMk(false)} />}{book && <BookForm lead={l} it={book.it} onClose={() => setBook(null)} />}
       {lost && <LostBox n={1} onClose={() => setLost(false)} onPick={(r) => { setLost(false); patch({ status: 'lost', lost_reason: r }, 'Marked as lost') }} />}
     </div>
   )

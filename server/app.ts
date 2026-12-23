@@ -8,6 +8,8 @@ import { body, brandOut, can, fail, log, need, nextOwner, scope, type C, type En
 import { leads, tasks } from './leads'
 import { bookings, itineraries, media, publicTrip } from './trips'
 import { admin, campaigns, dashboard } from './admin'
+import { feedback, invoices, mail, publicFeedback, publicInvoice, templates } from './office'
+import { mailFrom } from './mail'
 import { aiReady, draftTrip, parseLead } from './ai'
 import { password } from './schemas'
 import { seedBase } from './seed'
@@ -48,7 +50,7 @@ export function createApp(connect: () => Promise<Db>) {
     const m = (await c.get('db').query('SELECT mime, bytes FROM media WHERE id = $1', [c.req.param('id')])).rows[0] || fail(404, 'Image not found.')
     return c.body(new Uint8Array(m.bytes), 200, { 'content-type': m.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' })
   })
-  app.route('/public/trip', publicTrip)
+  app.route('/public/trip', publicTrip); app.route('/public/invoice', publicInvoice); app.route('/public/feedback', publicFeedback)
 
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, GET, OPTIONS' }
   app.options('/capture/:key', (c) => c.body(null, 204, cors))
@@ -135,18 +137,18 @@ export function createApp(connect: () => Promise<Db>) {
       db.query('SELECT * FROM roles ORDER BY system DESC, name'), db.query('SELECT data FROM settings'), db.query('SELECT 1 FROM leads WHERE is_sample LIMIT 1'),
     ])
     const adm = can(me, 'admin.brands')
-    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data }, ai: aiReady(), sample: !!sample.rows[0] })
+    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data }, ai: aiReady(), mail: Object.fromEntries(brands.rows.filter((b) => me.all_brands || adm || me.brand_ids.includes(b.id)).map((b) => [b.id, mailFrom(b.slug)]).filter(([, f]) => f)), sample: !!sample.rows[0] })
   })
   app.get('/pulse', async (c) => {
     const me = c.get('me'), db = c.get('db'), since = new Date(c.req.query('since') || Date.now()), w = scope(new Where(), me, 'l', 'leads.view_all')
-    w.and(`a.type IN ('created','reenquiry','viewed','accepted','change_request')`).and('a.user_id IS NULL').and(`a.created_at > ${w.p(isNaN(+since) ? new Date() : since)}`)
+    w.and(`a.type IN ('created','reenquiry','viewed','accepted','change_request','feedback')`).and('a.user_id IS NULL').and(`a.created_at > ${w.p(isNaN(+since) ? new Date() : since)}`)
     const [ev, due] = await Promise.all([
       db.query(`SELECT a.id, a.type, a.body, a.created_at, l.id AS lead_id, l.name, l.destination, l.brand_id FROM activities a JOIN leads l ON l.id = a.lead_id ${w.sql} ORDER BY a.created_at DESC LIMIT 20`, w.params),
       db.query('SELECT count(*)::int AS n FROM tasks WHERE owner_id = $1 AND done_at IS NULL AND due_at < now()', [me.id]),
     ])
     return c.json({ now: new Date().toISOString(), events: ev.rows, overdue: due.rows[0].n })
   })
-  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin)
+  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/templates', templates)
 
   const aiGuard = async (c: C) => { if (!aiReady()) fail(503, 'AI drafting is not switched on. An admin can add the key in Netlify.'); if (!(await allow(c.get('db'), `ai:${c.get('me').id}`, 40, 60))) fail(429, 'You have used AI drafting a lot this hour. Please try again later.') }
   app.post('/ai/itinerary', async (c) => {

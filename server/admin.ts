@@ -96,7 +96,7 @@ admin.patch('/brands/:id', async (c) => {
 admin.post('/brands/:id/key', async (c) => { need(c, 'admin.brands'); const k = token(12); const r = (await c.get('db').query('UPDATE brands SET capture_key = $1 WHERE id = $2 RETURNING name', [k, c.req.param('id')])).rows[0]; await audit(c, 'Replaced lead capture key', r?.name); return c.json({ capture_key: k }) })
 admin.delete('/brands/:id', async (c) => {
   need(c, 'admin.brands'); const db = c.get('db'), id = c.req.param('id')
-  if ((await db.query('SELECT 1 FROM leads WHERE brand_id = $1 UNION ALL SELECT 1 FROM itineraries WHERE brand_id = $1 UNION ALL SELECT 1 FROM bookings WHERE brand_id = $1 LIMIT 1', [id])).rows[0]) fail(400, 'This website has leads or itineraries. Turn it off instead of deleting it.')
+  if ((await db.query('SELECT 1 FROM leads WHERE brand_id = $1 UNION ALL SELECT 1 FROM itineraries WHERE brand_id = $1 UNION ALL SELECT 1 FROM bookings WHERE brand_id = $1 UNION ALL SELECT 1 FROM invoices WHERE brand_id = $1 UNION ALL SELECT 1 FROM feedback WHERE brand_id = $1 LIMIT 1', [id])).rows[0]) fail(400, 'This website has leads or itineraries. Turn it off instead of deleting it.')
   await db.query('DELETE FROM campaigns WHERE brand_id = $1', [id]); const r = (await db.query('DELETE FROM brands WHERE id = $1 RETURNING name', [id])).rows[0]; await audit(c, 'Deleted website', r?.name); return c.json({ ok: true })
 })
 
