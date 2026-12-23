@@ -1,5 +1,6 @@
 import type { Day, HotelStay, ItineraryDoc, SceneKey, Settings, Brand } from './types'
 import { addDays, todayIST, uid } from './format'
+import { WORLD } from './world'
 
 /** [title, city, description, activities, meals] */
 type D = [string, string, string, string[], string?]
@@ -207,7 +208,7 @@ export const DESTINATIONS: Destination[] = [
     notes: ['Passport must be valid for at least six months.'],
   },
   {
-    key: 'thailand', name: 'Thailand', aka: ['bangkok', 'phuket', 'pattaya', 'krabi'], international: true, scene: 'temple', nights: 5,
+    key: 'thailand', name: 'Thailand', aka: ['bangkok', 'pattaya'], international: true, scene: 'temple', nights: 5,
     tagline: 'Pattaya first, then Bangkok',
     intro: 'You start by the sea in Pattaya with a speedboat trip to Koh Larn, then move to Bangkok for the temples, a river dinner cruise and Safari World.',
     highlights: ['Coral Island by speedboat', 'Alcazar cabaret show', 'Bangkok temple tour', 'Safari World and Marine Park', 'Chao Phraya dinner cruise'],
@@ -282,12 +283,17 @@ export const DESTINATIONS: Destination[] = [
     inc: ['Swiss Travel Pass and train to Paris', 'Schengen visa assistance'], exc: ['City tax, paid directly at hotels'],
     notes: ['Apply for the Schengen visa at least six to eight weeks before travel.'],
   },
+  ...WORLD,
 ]
 
 export function findDestination(q: string): Destination | undefined {
   const s = (q || '').toLowerCase().trim(); if (!s) return
-  return DESTINATIONS.find((d) => d.key === s || d.name.toLowerCase() === s)
-    || DESTINATIONS.find((d) => s.includes(d.name.toLowerCase()) || d.aka?.some((a) => s.includes(a)))
+  // Whole words only, so "Romania" is not taken for Oman. The longest name wins, so "Phuket" is not taken for the wider Thailand plan.
+  const has = (n: string) => new RegExp(`(^|[^\\p{L}])${n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(s)
+  const exact = DESTINATIONS.find((d) => d.key === s || d.name.toLowerCase() === s); if (exact) return exact
+  let best: Destination | undefined, top = 0
+  for (const d of DESTINATIONS) for (const n of [d.name, ...(d.aka || [])]) if (n.length > top && has(n)) { best = d; top = n.length }
+  return best
 }
 
 const BASE_INC = ['Accommodation in the hotels listed or similar', 'Meals as shown in the day plan', 'Transfers and sightseeing as per the itinerary', 'Support on call throughout the trip']
