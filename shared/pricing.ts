@@ -1,9 +1,11 @@
 import type { Costing, ItineraryDoc, PriceOption } from './types'
+import { money, pax, plural } from './format'
+import { asPriced, isBrochure, KINDS } from './kinds'
 
 export interface Price { base: number; discount: number; net: number; gst: number; tcs: number; total: number; perPerson: number }
 
 export function priceOption(doc: ItineraryDoc, o: PriceOption): Price {
-  const base = doc.price_mode === 'total' ? +o.total || 0 : (+o.adult || 0) * doc.adults + (+o.child || 0) * doc.children
+  const base = doc.price_mode === 'items' ? (o.lines || []).reduce((s, l) => s + (+l.amount || 0), 0) : doc.price_mode === 'total' ? +o.total || 0 : (+o.adult || 0) * doc.adults + (+o.child || 0) * doc.children
   const discount = Math.min(Math.max(+doc.discount || 0, 0), base)
   const net = base - discount
   const gst = doc.gst_mode === 'extra' ? Math.round((net * (+doc.gst_pct || 0)) / 100) : 0
@@ -12,10 +14,28 @@ export function priceOption(doc: ItineraryDoc, o: PriceOption): Price {
   const total = net + gst + tcs
   return { base, discount, net, gst, tcs, total, perPerson: Math.round(total / Math.max(1, doc.adults + doc.children)) }
 }
-/** Headline value of a quote: the lowest-priced option that has a price. */
-export function quoteTotal(doc: ItineraryDoc) {
+/** Headline value of a quote: the lowest-priced option that has a price. Group brochures give the price for one person. */
+export function quoteTotal(full: ItineraryDoc) {
+  const doc = asPriced(full)
   const t = doc.options.map((o) => priceOption(doc, o).total).filter((n) => n > 0)
   return t.length ? Math.min(...t) : 0
+}
+/** One traveller's price with this quote's taxes added. */
+export const perHead = (doc: ItineraryDoc, amount: number) => priceOption({ ...doc, adults: 1, children: 0, price_mode: 'per_person', discount: 0 }, { ...doc.options[0], adult: amount, child: 0 }).total
+/** What one adult pays on a group date: the date's own price, or the usual one. */
+export function departurePrice(doc: ItineraryDoc, d: { price: number }) {
+  if (d.price) return perHead(doc, d.price)
+  if (doc.price_mode === 'per_person') return quoteTotal({ ...doc, adults: 1, children: 0, discount: isBrochure(doc) ? doc.discount : 0 })
+  return Math.round(quoteTotal(doc) / Math.max(1, asPriced(doc).adults + asPriced(doc).children))
+}
+/** What the price is made of, as [label, amount] rows. */
+export function priceRows(doc: ItineraryDoc, o: PriceOption): [string, number][] {
+  const p = priceOption(doc, o), r: [string, number][] = []
+  if (doc.price_mode === 'items') r.push(...(o.lines || []).filter((l) => l.amount).map((l): [string, number] => [l.label || 'Service', l.amount]))
+  else if (doc.price_mode === 'per_person') { if (doc.adults && o.adult) r.push([`${plural(doc.adults, 'adult')} × ${money(o.adult)}`, o.adult * doc.adults]); if (doc.children && o.child) r.push([`${plural(doc.children, 'child', 'children')} × ${money(o.child)}`, o.child * doc.children]) }
+  else r.push([`${KINDS[doc.kind].one}, ${pax(doc.adults, doc.children)}`, p.base])
+  if (p.discount) r.push(['Discount', -p.discount]); if (p.gst) r.push([`GST ${doc.gst_pct}%`, p.gst]); if (p.tcs) r.push([`TCS ${doc.tcs_pct}%`, p.tcs])
+  return r
 }
 export function priceNote(doc: ItineraryDoc) {
   const bits: string[] = []

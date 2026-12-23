@@ -5,7 +5,7 @@ import { leadFields, leadNew, taskSchema } from './schemas'
 import { STAGE_LABEL, type Me } from '../shared/types'
 import { phoneDigits, uid } from '../shared/format'
 
-const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'destination', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'message', 'owner_id', 'lost_reason', 'value', 'first_response_at', 'closed_at'] as const
+const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'destination', 'travel_date', 'service', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'message', 'owner_id', 'lost_reason', 'value', 'first_response_at', 'closed_at'] as const
 const NEXT = `(SELECT due_at FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_at,
   (SELECT title FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_title, (SELECT count(*)::int FROM itineraries i WHERE i.lead_id = l.id) AS itinerary_count`
 
@@ -13,6 +13,7 @@ function filters(me: Me, q: Record<string, string | undefined>) {
   const w = scope(new Where(), me, 'l', 'leads.view_all')
   if (q.brand) w.and(`l.brand_id = ${w.p(q.brand)}`)
   if (q.owner) w.and(q.owner === 'none' ? 'l.owner_id IS NULL' : `l.owner_id = ${w.p(q.owner === 'me' ? me.id : q.owner)}`)
+  if (q.service) w.and(`l.service = ${w.p(q.service)}`)
   if (q.source) w.and(`l.source = ${w.p(q.source)}`)
   if (q.priority) w.and(`l.priority = ${w.p(q.priority)}`)
   if (q.status) w.and(`l.status = ANY(${w.p(q.status.split(','))})`)
@@ -58,10 +59,10 @@ const cell = (v: unknown) => { let s = v == null ? '' : v instanceof Date ? v.to
 leads.get('/export', async (c) => {
   need(c, 'leads.export')
   const w = filters(c.get('me'), c.req.query())
-  const { rows } = await c.get('db').query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.email, l.city, l.destination, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, l.priority, l.source, l.utm_campaign, u.name AS owner, l.value, l.lost_reason, l.message, l.created_at
+  const { rows } = await c.get('db').query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, l.priority, l.source, l.utm_campaign, u.name AS owner, l.value, l.lost_reason, l.message, l.created_at
     FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${w.sql} ORDER BY l.created_at DESC LIMIT 20000`, w.params)
   await audit(c, 'Exported leads', `${rows.length} leads`)
-  const head = ['ref', 'website', 'name', 'phone', 'email', 'city', 'destination', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'utm_campaign', 'owner', 'value', 'lost_reason', 'message', 'created_at']
+  const head = ['ref', 'website', 'name', 'phone', 'email', 'city', 'destination', 'service', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'utm_campaign', 'owner', 'value', 'lost_reason', 'message', 'created_at']
   return c.body('\ufeff' + [head.join(','), ...rows.map((r) => head.map((h) => cell(r[h])).join(','))].join('\r\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="leads.csv"' })
 })
 

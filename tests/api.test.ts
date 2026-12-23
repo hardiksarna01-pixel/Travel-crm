@@ -4,6 +4,8 @@ import { connectLocal, type Db } from '../server/db'
 import { buildFromDestination, DESTINATIONS } from '../shared/destinations'
 import { DEFAULT_SETTINGS } from '../shared/types'
 import { createServer, type AddressInfo } from 'node:net'
+import { PDFDocument } from '@cantoo/pdf-lib'
+import { newQuote } from '../shared/services'
 import { DEFAULT_EMAILS } from '../shared/email'
 import { DEFAULT_FORMS } from '../shared/feedback'
 import { todayIST } from '../shared/format'
@@ -137,6 +139,37 @@ describe('itineraries, sharing and money', () => {
     expect(JSON.stringify((await anon.get(`/public/trip/${t}`)).body)).not.toContain('12345')
   })
   it('builds every destination for any length', () => { for (const d of DESTINATIONS) for (const n of [1, 3, d.nights, 9]) { const x = buildFromDestination(d.key, n, {}, DEFAULT_SETTINGS); expect(x.days).toHaveLength(n + 1); expect(x.options[0].hotels.reduce((s, h) => s + h.nights, 0)).toBe(n) } })
+})
+
+describe('quote types, combining and group tours', () => {
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...Array(40).fill(0)]), one = async (kind: any, x: object = {}) => { const doc = Object.assign(newQuote(kind, { destination: 'Dubai', from: 'Delhi', start_date: '2027-03-01' }, brands[0], DEFAULT_SETTINGS), x); return (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'essential', doc })).body.id as string }
+  const send = (path: string, data: BodyInit, type: string, cookie: string) => app.request('/api' + path, { method: 'POST', body: data, headers: { 'x-crm': '1', 'content-type': type, cookie } })
+  const signIn = async (email: string, password: string) => (await app.request('/api/login', { method: 'POST', body: JSON.stringify({ email, password }), headers: { 'x-crm': '1', 'content-type': 'application/json' } })).headers.get('set-cookie')!.split(';')[0]
+  it('files leads by what the guest needs', async () => {
+    const l = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Visa Guest', phone: '9812300001', service: 'visa' })).body; expect(l.service).toBe('visa')
+    expect((await admin.get('/leads?service=visa')).body.leads.map((x: any) => x.id)).toEqual([l.id]); expect((await admin.post('/leads', { brand_id: brands[0].id, name: 'X', service: 'boats' })).status).toBe(400)
+    expect(normaliseLead({ name: 'A', phone: '9812300002', service: 'cabs' }).service).toBe('cabs'); expect(normaliseLead({ name: 'A', phone: '9812300002', message: 'Need hotel only in Goa' }).service).toBe('hotels'); expect(normaliseLead({ name: 'A', phone: '9812300002', message: 'Dubai trip with a 5 star hotel' }).service).toBe('package'); expect(normaliseLead({ name: 'A', phone: '9812300002' }).service).toBe('package')
+  })
+  it('combines quotes and files into a new itinerary and leaves the originals alone', async () => {
+    const pack = buildFromDestination('dubai', 5, brands[0], DEFAULT_SETTINGS); pack.start_date = '2027-03-01'; pack.options[0].adult = 50000
+    const a = (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'signature', doc: pack })).body.id, f = await one('flights', { options: [{ id: 'o', name: '', adult: 20000, child: 0, total: 0, hotels: [] }] }), v = await one('visa')
+    const pdf = await PDFDocument.create(); pdf.addPage(); pdf.addPage(); const cookie = await signIn('boss@example.com', 'boss-pass-1')
+    const up = await send('/library/file?name=Hotel%20voucher.pdf', await pdf.save() as BodyInit, 'application/pdf', cookie), file = await up.json() as any; expect(up.status).toBe(200); expect(file).toMatchObject({ kind: 'pdf', pages: 2 })
+    expect((await send('/library/file?name=x.pdf', 'not a pdf', 'application/pdf', cookie)).status).toBe(400)
+    expect((await send('/library?kind=scan', png, 'image/png', cookie)).status).toBe(200); expect((await admin.get('/library')).body.media).toHaveLength(0)
+    const r = await admin.post('/itineraries/combine', { ids: [a, f, v], files: [file], brand_id: brands[0].id, lead_id: null, theme: 'signature', title: '' }); expect(r.status).toBe(200); expect(r.body.checks.join()).toMatch(/Visa has no price/)
+    const doc = (await admin.get(`/itineraries/${r.body.id}`)).body.doc; expect(doc).toMatchObject({ kind: 'package', price_mode: 'items' }); expect(doc.days).toHaveLength(pack.days.length); expect(doc.flights).toHaveLength(2); expect(doc.visas).toHaveLength(1); expect(doc.files[0].id).toBe(file.id)
+    expect(doc.options[0].lines.map((l: any) => l.amount)).toEqual([105000, 40000]) // GST is folded in, because the quotes treat it differently; expect((await admin.get(`/itineraries/${f}`)).body.doc.kind).toBe('flights')
+    expect((await admin.get('/itineraries?kind=visa')).body.itineraries.map((x: any) => x.id)).toEqual([v])
+    expect((await other.post('/itineraries/combine', { ids: [a, f], files: [], brand_id: brands[1].id, lead_id: null, theme: 'signature', title: '' })).status).toBeGreaterThanOrEqual(400)
+  })
+  it('fills group seats as bookings come in', async () => {
+    const doc = buildFromDestination('kashmir', 5, brands[0], DEFAULT_SETTINGS); Object.assign(doc, { tour: 'group', group: { code: 'KAS-1', min: 0, leader: '', pickup: '', departures: [{ id: 'd', date: '2027-04-10', seats: 20, price: 0 }], rates: [{ id: 'r', label: 'Single room', amount: 30000 }] } }); doc.options[0].adult = 20000
+    const open = (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'essential', doc })).body.id, mine = (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'essential', doc: { ...doc, customer: 'Asha', adults: 3, start_date: '2027-04-10' } })).body.id
+    expect((await admin.post('/bookings', { itinerary_id: mine, brand_id: brands[0].id, customer: 'Asha', destination: 'Kashmir', start_date: '2027-04-10', end_date: '2027-04-15', total: 63000 })).status).toBe(200)
+    expect((await admin.get(`/itineraries/${open}`)).body.doc.group.departures[0].booked).toBe(3)
+    expect((await admin.get('/itineraries?tour=group')).body.itineraries).toHaveLength(2)
+  })
 })
 
 describe('admin tools and reports', () => {

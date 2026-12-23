@@ -38,7 +38,7 @@ export async function draftTrip(brief: string, today: string): Promise<AiTrip> {
 }
 
 const LeadOut = z.object({
-  name: z.string(), phone: z.string(), email: z.string(), city: z.string(), destination: z.string(), travel_date: z.string().describe('YYYY-MM-DD or empty'),
+  name: z.string(), phone: z.string(), email: z.string(), city: z.string(), destination: z.string(), service: z.enum(['package', 'flights', 'hotels', 'cabs', 'activities', 'visa']).describe('What they asked for. Use package when they want two or more of these, or a full trip'), travel_date: z.string().describe('YYYY-MM-DD or empty'),
   nights: z.number().int().nullable(), adults: z.number().int(), children: z.number().int(), budget: z.number().nullable().describe('Total budget in rupees'), message: z.string().describe('One or two sentence summary of what they want'),
 })
 export async function parseLead(text: string, today: string) {

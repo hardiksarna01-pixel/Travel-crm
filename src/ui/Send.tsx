@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Copy, ExternalLink, FileDown, Link2, Mail, MessageCircle, Share2 } from 'lucide-react'
 import type { Brand, Itinerary, ItineraryDoc, Lead, ThemeKey } from '../../shared/types'
 import { phoneDigits } from '../../shared/format'
-import { WA_FORMATS, waItinerary, type WaFormat, type WaLang } from '../../shared/whatsapp'
+import { waFormats, waItinerary, type WaFormat, type WaLang } from '../../shared/whatsapp'
 import { api, copyText, download, fileSafe } from '../lib/api'
 import { oops, toast, useApp } from '../lib/app'
 import { makeTripPdf } from '../lib/pdf'
@@ -31,7 +31,7 @@ export function SendBox({ it, doc, brand, theme, phone: phone0, lead, onClose, o
     <Modal open size="xl" title="Send to guest" onClose={onClose}>
       <div className="grid lg:grid-cols-[270px_minmax(0,1fr)_360px] gap-6">
         <div className="grid gap-4 content-start">
-          <div role="radiogroup" aria-label="Message" className="grid gap-1.5">{WA_FORMATS.map((f) => <button key={f.key} type="button" role="radio" aria-checked={fmt === f.key} onClick={() => setFmt(f.key)} className={`text-left rounded-xl border px-3 py-2 transition-colors ${fmt === f.key ? 'border-jamun bg-jamun-t' : 'border-line hover:border-line2'}`}><b className="font-head font-[650] block">{f.name}</b><span className="text-[13.5px] text-ink2">{f.blurb}</span></button>)}</div>
+          <div role="radiogroup" aria-label="Message" className="grid gap-1.5">{waFormats(it.doc).map((f) => <button key={f.key} type="button" role="radio" aria-checked={fmt === f.key} onClick={() => setFmt(f.key)} className={`text-left rounded-xl border px-3 py-2 transition-colors ${fmt === f.key ? 'border-jamun bg-jamun-t' : 'border-line hover:border-line2'}`}><b className="font-head font-[650] block">{f.name}</b><span className="text-[13.5px] text-ink2">{f.blurb}</span></button>)}</div>
           <Seg full label="Language" value={lang} onChange={(v) => { setLang(v); localStorage.setItem('crm.lang', v) }} items={[['en', 'English'], ['hinglish', 'Hinglish']]} />
           <Switch label="Use emoji" on={emoji} onChange={(v) => { setEmoji(v); localStorage.setItem('crm.emoji', v ? '1' : '0') }} />
           <Switch label="Add guest link" sub="Opens the itinerary as a web page. You see when it is opened, and the guest can accept or ask for changes." on={link} onChange={(v) => (v && !it.share_token ? share(true) : setLink(v))} />

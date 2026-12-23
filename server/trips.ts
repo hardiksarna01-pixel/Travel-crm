@@ -2,9 +2,13 @@ import { payFor } from '../shared/pay'
 import { z } from 'zod'
 import { insert, setClause, Where, type Q, type Row } from './db'
 import { audit, body, brandOut, can, fail, getBooking, getItinerary, getLead, log, need, needBrand, router, scope, type C } from './ctx'
-import { bookingSchema, costingSchema, docSchema, paymentSchema, theme } from './schemas'
+import { bookingSchema, costingSchema, docSchema, fileSchema, paymentSchema, theme } from './schemas'
 import { quoteTotal } from '../shared/pricing'
-import type { ItineraryDoc } from '../shared/types'
+import type { Brand, Costing, DocFile, ItineraryDoc, Settings } from '../shared/types'
+import { combine } from '../shared/combine'
+import { emptyDoc } from '../shared/destinations'
+import { KIND_KEYS } from '../shared/kinds'
+import { readPdf } from './files'
 import { uid } from '../shared/format'
 import { allow, token } from './auth'
 import { fetchPhoto, searchPhotos } from './photos'
@@ -19,13 +23,24 @@ itineraries.get('/', async (c) => {
   if (!q.templates && !can(me, 'itineraries.view_all')) { const p = w.p(me.id); w.and(`(i.owner_id = ${p} OR l.owner_id = ${p})`) }
   if (q.brand) w.and(`i.brand_id = ${w.p(q.brand)}`)
   if (q.status) w.and(`i.status = ${w.p(q.status)}`)
+  if (q.lead) w.and(`i.lead_id = ${w.p(q.lead)}`)
+  if (KIND_KEYS.includes(q.kind as never)) w.and(`i.doc->>'kind' = ${w.p(q.kind)}`)
+  if (q.tour === 'group' || q.tour === 'private') w.and(`i.doc->>'tour' = ${w.p(q.tour)}`)
   if (q.q) { const like = w.p(`%${q.q.replace(/[\\%_]/g, '\\$&')}%`); w.and(`(i.title ILIKE ${like} OR i.destination ILIKE ${like} OR l.name ILIKE ${like} OR i.doc->>'customer' ILIKE ${like})`) }
   const { rows } = await c.get('db').query(`SELECT i.id, i.ref, i.brand_id, i.lead_id, i.owner_id, i.title, i.destination, i.status, i.theme, i.total, i.share_token, i.view_count, i.last_viewed_at, i.updated_at, i.created_at, i.is_template,
-    i.doc->>'scene' AS scene, i.doc->>'cover_media_id' AS cover_media_id, i.doc->>'pictures' AS pictures, (i.doc->>'nights')::int AS nights, i.doc->>'start_date' AS start_date, i.doc->>'customer' AS customer, l.name AS lead_name
+    i.doc->>'scene' AS scene, i.doc->>'cover_media_id' AS cover_media_id, i.doc->>'pictures' AS pictures, (i.doc->>'nights')::int AS nights, i.doc->>'start_date' AS start_date, i.doc->>'kind' AS kind, i.doc->>'tour' AS tour, i.doc->>'customer' AS customer, l.name AS lead_name
     FROM itineraries i LEFT JOIN leads l ON l.id = i.lead_id ${w.sql} ORDER BY i.updated_at DESC LIMIT 200`, w.params)
   return c.json({ itineraries: rows })
 })
-itineraries.get('/:id', async (c) => c.json(strip(c, await getItinerary(c, c.req.param('id')))))
+itineraries.get('/:id', async (c) => { const r = await getItinerary(c, c.req.param('id')); return c.json(strip(c, { ...r, doc: await withSeats(c.get('db'), r.doc) })) })
+/** Fills in how many seats are taken on each date of a group tour. Every itinerary with the same tour code shares its seats. */
+async function withSeats(q: Q, doc: ItineraryDoc): Promise<ItineraryDoc> {
+  if (doc.tour !== 'group' || !doc.group?.code || !doc.group.departures.length) return doc
+  const { rows } = await q.query(`SELECT b.start_date AS d, sum((i.doc->>'adults')::int + (i.doc->>'children')::int)::int AS n FROM bookings b JOIN itineraries i ON i.id = b.itinerary_id
+    WHERE i.doc->>'tour' = 'group' AND i.doc->'group'->>'code' = $1 AND b.status <> 'cancelled' GROUP BY 1`, [doc.group.code])
+  const n = new Map(rows.map((r) => [r.d, r.n]))
+  return { ...doc, group: { ...doc.group, departures: doc.group.departures.map((d) => ({ ...d, booked: n.get(d.date) || 0 })) } }
+}
 
 const save = z.object({ brand_id: z.string(), lead_id: z.string().nullable().default(null), theme, doc: docSchema, costing: costingSchema.optional(), is_template: z.boolean().default(false) })
 async function check(c: C, d: z.infer<typeof save>) {
@@ -43,6 +58,23 @@ itineraries.post('/', async (c) => {
     return x
   })
   return c.json(strip(c, r))
+})
+/** Makes one itinerary out of several. Costs are merged here because the person combining may not be allowed to see them. */
+itineraries.post('/combine', async (c) => {
+  const d = await body(c, z.object({ ids: z.array(z.string()).max(12), files: z.array(fileSchema).max(20).default([]), brand_id: z.string(), lead_id: z.string().nullable().default(null), theme, title: z.string().trim().max(200).default('') })), me = c.get('me'), db = c.get('db')
+  need(c, 'itineraries.create'); needBrand(c, d.brand_id); if (!d.ids.length) fail(400, 'Add at least one quote.')
+  const lead = d.lead_id ? await getLead(c, d.lead_id) : null, rows: Row[] = []
+  for (const id of new Set(d.ids)) rows.push(await getItinerary(c, id))
+  const brand = brandOut((await db.query('SELECT * FROM brands WHERE id = $1', [d.brand_id])).rows[0]) as unknown as Brand, settings = (await db.query('SELECT data FROM settings WHERE id = 1')).rows[0].data as Settings
+  const base = emptyDoc(brand, settings); if (lead) Object.assign(base, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '', destination: lead.destination })
+  const made = combine(rows.map((r) => ({ doc: docSchema.parse(r.doc) as ItineraryDoc, costing: r.costing as Costing })), base, d.files as DocFile[]); if (d.title) made.doc.title = d.title
+  const doc = docSchema.parse(made.doc) as ItineraryDoc
+  const r = await db.tx(async (q) => {
+    const x = await insert(q, 'itineraries', { id: uid(), brand_id: d.brand_id, lead_id: d.lead_id, owner_id: me.id, title: doc.title, destination: doc.destination, theme: d.theme, doc: JSON.stringify(doc), costing: JSON.stringify(made.costing), total: quoteTotal(doc), is_template: false })
+    if (x.lead_id) await log(q, x.lead_id, me.id, 'itinerary', `Combined ${rows.length} quotes into “${doc.title || 'Untitled'}”`)
+    return x
+  })
+  return c.json({ id: r.id, checks: made.checks })
 })
 itineraries.put('/:id', async (c) => {
   const cur = await getItinerary(c, c.req.param('id')), d = await body(c, save.extend({ version: z.number().int() })); await check(c, d)
@@ -112,8 +144,8 @@ publicTrip.get('/:token', async (c) => {
     })
   }
   const b = brandOut({ id: '', slug: r.slug, name: r.bname, domain: r.bdomain, data: r.bdata, active: true })
-  const doc = { ...r.doc } as ItineraryDoc
-  if (!doc.show.price) Object.assign(doc, { options: doc.options.map((o) => ({ ...o, adult: 0, child: 0, total: 0 })), discount: 0 })
+  const doc = await withSeats(c.get('db'), { ...docSchema.parse(r.doc) } as ItineraryDoc)
+  if (!doc.show.price) Object.assign(doc, { options: doc.options.map((o) => ({ ...o, adult: 0, child: 0, total: 0, lines: [] })), discount: 0, group: doc.group && { ...doc.group, rates: [], departures: doc.group.departures.map((x) => ({ ...x, price: 0 })) } })
   const pub = { name: b.name, domain: b.domain, tagline: b.tagline, color: b.color, accent: b.accent, logo_id: b.logo_id, scene: b.scene, phone: b.phone, whatsapp: b.whatsapp, email: b.email, address: b.address, gstin: b.gstin, terms: b.terms, quote_prefix: b.quote_prefix, pay: doc.show.bank ? payFor((await c.get('db').query('SELECT data FROM settings WHERE id = 1')).rows[0]?.data.pay, b.pay_ids) : [] }
   return c.json({ ref: r.ref, theme: r.theme, status: r.status, accepted_at: r.accepted_at, doc, brand: pub, agent: { name: r.agent || '', phone: r.agent_phone || '' } })
 })
@@ -135,11 +167,17 @@ publicTrip.post('/:token/respond', async (c) => {
 export const media = router()
 media.get('/', async (c) => c.json({ media: (await c.get('db').query(`SELECT id, name, credit, created_at FROM media WHERE kind = 'photo' ORDER BY created_at DESC LIMIT 200`)).rows }))
 media.post('/', async (c) => {
-  const kind = c.req.query('kind') === 'logo' ? 'logo' : 'photo'; need(c, kind === 'logo' ? 'admin.brands' : 'itineraries.create')
+  const k = c.req.query('kind'), kind = k === 'logo' || k === 'scan' ? k : 'photo'; need(c, kind === 'logo' ? 'admin.brands' : 'itineraries.create')
   const b = Buffer.from(await c.req.arrayBuffer()); if (b.length > 3e6) fail(413, 'That image is too large. Please use one under 3 MB.')
   const mime = b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b.subarray(0, 4).toString('hex') === '89504e47' ? 'image/png' : fail(400, 'Please upload a JPG or PNG image.')
   const id = uid() + uid()
   await insert(c.get('db'), 'media', { id, name: (c.req.query('name') || '').slice(0, 120), mime, bytes: b, kind, user_id: c.get('me').id }); return c.json({ id })
+})
+/** Tickets, vouchers and forms that are added to the end of an itinerary PDF. */
+media.post('/file', async (c) => {
+  need(c, 'itineraries.create'); const b = Buffer.from(await c.req.arrayBuffer()), name = (c.req.query('name') || 'File').replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 120); if (b.length > 4.2e6) fail(413, 'That file is over 4 MB. Please use a smaller one.')
+  const pages = await readPdf(b).catch((e: Error) => fail(400, e.message)), id = uid() + uid()
+  await insert(c.get('db'), 'media', { id, name, mime: 'application/pdf', bytes: b, kind: 'file', user_id: c.get('me').id }); return c.json({ id, name, kind: 'pdf', pages })
 })
 media.get('/find', async (c) => {
   need(c, 'itineraries.create'); const q = (c.req.query('q') || '').trim().slice(0, 120); if (q.length < 2) return c.json({ photos: [] })

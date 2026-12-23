@@ -7,6 +7,8 @@ import { DEFAULT_FORMS, readAnswers } from '../shared/feedback'
 import { invoiceSum, newInvoice } from '../shared/invoice'
 import { quoteTotal } from '../shared/pricing'
 import { addDays, phoneDigits, todayIST, uid } from '../shared/format'
+import { newQuote } from '../shared/services'
+import type { ItineraryDoc, Kind } from '../shared/types'
 
 const PAY = '30% to confirm the booking\n50% at least 21 days before travel\nBalance at least 7 days before travel'
 const CANCEL = '30 days or more before travel: 25% of the package cost\n15 to 29 days: 50%\n7 to 14 days: 75%\nLess than 7 days or no-show: 100%\nFlight, visa and safari permit charges are not refundable'
@@ -96,6 +98,7 @@ export async function loadSample(q: Q, adminId: string) {
       }
     }
   }
+  await sampleQuotes(q, brands, settings, adminId)
   const f = DEFAULT_FORMS[0], best = ['Our driver knew every good dhaba on the way.', 'The room had the view we were promised.', 'Everything was on time. My parents were very comfortable.', 'The kids still talk about it.'], better = ['Breakfast could start earlier.', 'One hotel was far from the market.', 'Nothing really.', '']
   for (const [i, b] of done.entries()) {
     const inv = newInvoice(b, b.brand, settings, 'tax', b.doc), t = invoiceSum(inv), n = i % 5 === 3 ? 3 : i % 3 === 1 ? 4 : 5, at = new Date(Math.min(now, +new Date(b.end_date) + 2 * DAY)), near = (k: number) => Math.max(1, Math.min(5, n + (((i + k) % 3) - 1)))
@@ -103,6 +106,24 @@ export async function loadSample(q: Q, adminId: string) {
     const ans = i % 6 === 5 ? null : readAnswers(f, { overall: n, hotels: near(1), transport: near(2), sights: near(0), team: 5, best: best[i % 4], better: better[i % 4], nps: n * 2 - (i % 2) })
     await insert(q, 'feedback', { id: uid(), token: token(16), form_id: f.id, form_name: f.name, brand_id: b.brand.id, booking_id: b.id, lead_id: b.lead_id, customer: b.customer, phone: b.phone, user_id: b.owner, is_sample: true, created_at: at, ...(ans ? { opened_at: at, done_at: at, answers: JSON.stringify(ans.answers), rating: ans.rating, nps: ans.nps, publish: n > 3 && i % 2 === 0 } : {}) })
   }
+}
+/** One guest who asked for each service, one with several quotes to combine, and an open group tour. */
+async function sampleQuotes(q: Q, brands: any[], settings: Settings, owner: string) {
+  const b = brands[0], by = (scene: string) => brands.find((x) => x.scene === scene) || b, day = (n: number) => addDays(todayIST(), n), now = new Date()
+  const lead = async (name: string, i: number, service: Kind, destination: string, brand: any, travel: number, adults: number, message: string) => { const id = uid(), phone = `+91 90000 2000${i}`; await insert(q, 'leads', { id, brand_id: brand.id, name, phone, phone_norm: phoneDigits(phone), city: 'Delhi', destination, service, travel_date: day(travel), adults, children: 0, status: 'quoted', priority: 'warm', source: 'WhatsApp', message, owner_id: owner, created_at: now, updated_at: now, last_activity_at: now, first_response_at: now, is_sample: true }); await insert(q, 'activities', { id: uid(), lead_id: id, type: 'created', body: `Enquiry from ${brand.name}`, created_at: now }); return id }
+  const quote = (lead_id: string | null, brand: any, customer: string, doc: ItineraryDoc, theme = 'essential') => { doc.customer = customer; return insert(q, 'itineraries', { id: uid(), brand_id: brand.id, lead_id, owner_id: owner, title: doc.title, destination: doc.destination, status: 'draft', theme, doc: JSON.stringify(doc), costing: JSON.stringify({ items: [], markup_pct: 15 }), total: quoteTotal(doc), is_sample: true, created_at: now, updated_at: now }) }
+  const dubai = by('dubai'), jungle = by('jungle')
+
+  const all = await lead('Rhea Malik', 1, 'package', 'Dubai', dubai, 45, 2, 'Dubai for two. Need the package, flights from Delhi and visa.')
+  const trip = buildFromDestination('dubai', 5, dubai, settings); Object.assign(trip, { start_date: day(45), adults: 2 }); trip.options[0].adult = 58500; await quote(all, dubai, 'Rhea Malik', trip, dubai.theme)
+  const air = newQuote('flights', { destination: 'Dubai', from: 'Delhi', start_date: day(45), adults: 2 }, dubai, settings); Object.assign(air.flights[0], { airline: 'IndiGo', depart: '16:10', arrive: '18:35', cabin: 'Economy', stops: 'Non-stop', bag: '30 kg and 7 kg cabin' }); Object.assign(air.flights[1], { airline: 'IndiGo', date: day(50), depart: '20:05', arrive: '01:15', cabin: 'Economy', stops: 'Non-stop', bag: '30 kg and 7 kg cabin' }); air.options[0].adult = 27400; await quote(all, dubai, 'Rhea Malik', air)
+  const visa = newQuote('visa', { destination: 'Dubai', start_date: day(45), adults: 2 }, dubai, settings); Object.assign(visa.visas[0], { stay: '30 days', processing: '4 to 5 working days', docs: [...visa.visas[0].docs, 'Confirmed return flight tickets'] }); visa.options[0].adult = 7200; await quote(all, dubai, 'Rhea Malik', visa)
+
+  const stay = newQuote('hotels', { destination: 'Goa', start_date: day(20), nights: 3, adults: 4 }, b, settings); stay.options = ([['Beach resort, Calangute', 4, 'Superior room', 46800], ['Boutique stay, Candolim', 4, 'Garden room', 41400], ['Budget hotel, Baga', 3, 'Deluxe room', 25200]] as const).map(([name, stars, room, total], i) => ({ ...stay.options[0], id: uid(), name: `Hotel ${i + 1}`, total, hotels: [{ id: uid(), city: 'Goa', name, stars, nights: 3, room, meal: 'Breakfast' }] })); await quote(await lead('Samar Dutta', 2, 'hotels', 'Goa', b, 20, 4, 'Two rooms in north Goa for three nights. Hotels only.'), b, 'Samar Dutta', stay)
+  const cab = newQuote('cabs', { destination: 'Manali', from: 'Chandigarh', start_date: day(12), adults: 5 }, b, settings); Object.assign(cab.cabs[0], { type: 'Outstation', vehicle: 'Innova Crysta, 6 seats', days: 5, time: '06:30', note: '250 km a day included, then ₹18 per km.' }); cab.options[0].total = 32500; await quote(await lead('Farhan Siddiqui', 3, 'cabs', 'Manali', b, 12, 5, 'Need an Innova from Chandigarh to Manali and back, five days.'), b, 'Farhan Siddiqui', cab)
+  const safari = newQuote('activities', { destination: 'Jim Corbett', start_date: day(9), adults: 3, picks: ['Morning jeep safari', 'Corbett Falls'] }, jungle, settings); Object.assign(safari.sights[0], { date: day(9), time: '06:00', hours: '4 hours', text: 'Private jeep with driver and forest guide. The zone depends on the permit.' }); Object.assign(safari.sights[1], { date: day(9), time: '16:00', hours: '2 hours' }); safari.options[0].adult = 3400; await quote(await lead('Gauri Deshmukh', 4, 'activities', 'Jim Corbett', jungle, 9, 3, 'Only the safari, we have our own hotel.'), jungle, 'Gauri Deshmukh', safari)
+
+  const tour = buildFromDestination('kashmir', 5, b, settings); Object.assign(tour, { tour: 'group', title: 'Kashmir group tour', start_date: '', group: { code: 'KAS-GROUP', min: 12, leader: 'Riya (sample)', pickup: 'Srinagar airport arrivals', departures: [40, 54, 68].map((n, i) => ({ id: uid(), date: day(n), seats: 24, price: i === 2 ? 27500 : 0 })), rates: [{ id: uid(), label: 'Triple sharing', amount: 23400 }, { id: uid(), label: 'Single room', amount: 33900 }, { id: uid(), label: 'Child without bed', amount: 15800 }] } }); tour.options[0].adult = 24900; await quote(null, b, '', tour, 'signature')
 }
 export async function clearSample(q: Q) {
   await q.query('DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE is_sample)')

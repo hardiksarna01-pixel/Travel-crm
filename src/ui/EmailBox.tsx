@@ -4,7 +4,7 @@ import { ClipboardCopy, ExternalLink, Mail, Paperclip, Send } from 'lucide-react
 import type { Booking, Brand, Itinerary, Lead, Payment } from '../../shared/types'
 import { emailHtml, emailIn, emailsOf, emailText, fillEmail, type EmailFacts, type EmailParts, type EmailTemplate } from '../../shared/email'
 import { formsOf, type Feedback } from '../../shared/feedback'
-import { addDays, fmtDate, money, pax, phoneDigits, plural } from '../../shared/format'
+import { fmtDate, money, pax, phoneDigits, plural } from '../../shared/format'
 import { KIND_NAME, type Invoice } from '../../shared/invoice'
 import { coverRef } from '../../shared/photos'
 import { quoteTotal } from '../../shared/pricing'
@@ -12,6 +12,7 @@ import { nextDue, type WaLang } from '../../shared/whatsapp'
 import { api, copyText, download, fileSafe, mediaUrl } from '../lib/api'
 import { makeInvoice, makeReceipt, makeTripPdf } from '../lib/pdf'
 import { oops, toast, useApp } from '../lib/app'
+import { lengthText, span } from '../../shared/kinds'
 import { Area, Btn, In, Modal, Pick, Seg } from './kit'
 
 export interface EmailAbout { brand: Brand; lead?: Lead; booking?: Booking; it?: Itinerary; itId?: string | null; invoice?: Invoice; payment?: Payment; start: string }
@@ -19,10 +20,10 @@ const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileRea
 export const Preview = ({ html, className = '' }: { html: string; className?: string }) => <iframe title="Email preview" sandbox="" srcDoc={html} className={`w-full rounded-xl border border-line bg-white ${className}`} />
 
 function factsOf(a: EmailAbout, it: Itinerary | undefined, me: { name: string; phone: string }): EmailFacts {
-  const { booking: b, lead: l, invoice: i, brand } = a, doc = it?.doc, from = b?.start_date || doc?.start_date || l?.travel_date || '', to = b?.end_date || (from && doc ? addDays(from, doc.nights) : ''), due = b && nextDue(b), n = doc?.nights ?? l?.nights, price = doc ? quoteTotal(doc) : 0
+  const { booking: b, lead: l, invoice: i, brand } = a, doc = it?.doc, sp = doc && span(doc), from = b?.start_date || sp?.start || l?.travel_date || '', to = b?.end_date || sp?.end || '', due = b && nextDue(b), n = l?.nights, price = doc ? quoteTotal(doc) : 0
   return {
     guest: (b?.customer || l?.name || doc?.customer || i?.doc.buyer.name || '').trim().split(/\s+/)[0], destination: b?.destination || doc?.destination || l?.destination || '', trip_title: doc?.title || '', dates: from ? [fmtDate(from), to && to !== from && fmtDate(to)].filter(Boolean).join(' to ') : '', start_date: fmtDate(from),
-    duration: n ? `${plural(n, 'night')}, ${plural(n + 1, 'day')}` : '', travellers: doc ? pax(doc.adults, doc.children) : l ? pax(l.adults, l.children) : '', price: price ? money(price) : '',
+    duration: doc ? lengthText(doc) : n ? `${plural(n, 'night')}, ${plural(n + 1, 'day')}` : '', travellers: doc ? pax(doc.adults, doc.children) : l ? pax(l.adults, l.children) : '', price: price ? money(price) : '',
     total: i ? money(i.total) : b ? money(b.total) : '', paid: i ? money(i.doc.received) : b ? money(b.paid) : '', balance: i ? money(Math.max(0, i.total - i.doc.received)) : b ? money(Math.max(0, b.total - b.paid)) : '', due_amount: due ? money(due.amount) : '', due_date: due ? fmtDate(due.due) : '',
     booking_no: b ? `${brand.quote_prefix}-${b.ref}` : '', invoice_no: i?.number || '', website: brand.name, agent: me.name, agent_phone: me.phone || brand.phone,
   }

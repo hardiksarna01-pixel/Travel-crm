@@ -43,10 +43,11 @@
       'button.open{position:fixed;right:18px;bottom:18px;z-index:99998;border:0;border-radius:999px;background:' + color + ';color:#fff;font:600 16px system-ui,sans-serif;padding:14px 22px;box-shadow:0 6px 24px #0003;cursor:pointer}' +
       'dialog{border:0;padding:0;background:none;width:min(460px,94vw)}dialog::backdrop{background:#2e1a2477}.x{position:absolute;right:10px;top:10px;border:0;background:none;font-size:24px;line-height:1;width:36px;height:36px;cursor:pointer;color:#64505a}button:focus-visible{outline:3px solid ' + color + '66;outline-offset:2px}</style>' +
       '<form novalidate><h2></h2><label>Your name<input name="name" autocomplete="name" required maxlength="120"></label><label>Phone or WhatsApp<input name="phone" type="tel" autocomplete="tel" required maxlength="20"></label>' +
-      '<label class="de">Where do you want to go?<input name="destination" maxlength="120"></label><div class="two"><label>Travel date<input name="travel_date" type="date"></label><label>Adults<input name="adults" type="number" inputmode="numeric" min="1" max="99" value="2"></label></div>' +
+      '<label class="sv">What do you need?<select name="service"><option value="package">Complete package</option><option value="flights">Flights</option><option value="hotels">Hotels</option><option value="cabs">Cabs</option><option value="activities">Activities</option><option value="visa">Visa</option></select></label><label class="de">Where do you want to go?<input name="destination" maxlength="120"></label><div class="two"><label>Travel date<input name="travel_date" type="date"></label><label>Adults<input name="adults" type="number" inputmode="numeric" min="1" max="99" value="2"></label></div>' +
       '<label>Anything else?<textarea name="message" rows="2" maxlength="1500"></textarea></label><span class="hp" aria-hidden="true"><input name="website_url" tabindex="-1" autocomplete="off"></span><button class="go" type="submit"></button><p class="msg" role="status"></p></form>'
     var f = root.querySelector('form'), msg = root.querySelector('.msg'), go = root.querySelector('.go')
-    root.querySelector('h2').textContent = opt('title', 'Plan my trip'); go.textContent = opt('submit', 'Get my itinerary')
+    root.querySelector('h2').textContent = opt('title', 'Plan my trip'); go.textContent = opt('submit', 'Get my quote')
+    var only = opt('service', ''); if (/^(package|flights|hotels|cabs|activities|visa)$/.test(only)) { f.service.value = only; root.querySelector('.sv').style.display = 'none' }
     if (dest) { f.destination.value = dest; root.querySelector('.de').style.display = 'none' }
     f.travel_date.min = new Date().toISOString().slice(0, 10)
     f.addEventListener('submit', function (e) {

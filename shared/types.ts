@@ -48,7 +48,7 @@ export interface Brand {
 
 export interface Lead {
   id: ID; ref: number; brand_id: ID; name: string; phone: string; email: string; city: string
-  destination: string; travel_date: string | null; nights: number | null; adults: number; children: number
+  destination: string; travel_date: string | null; service: Kind; nights: number | null; adults: number; children: number
   budget: number | null; status: Stage; priority: Priority; source: string
   utm_source: string; utm_medium: string; utm_campaign: string; page_url: string
   message: string; owner_id: ID | null; lost_reason: string; value: number
@@ -68,20 +68,33 @@ export interface Day {
   pics?: Record<string, string>
 }
 export interface HotelStay { id: ID; city: string; name: string; stars: number; nights: number; room: string; meal: string }
-export interface PriceOption { id: ID; name: string; adult: number; child: number; total: number; hotels: HotelStay[] }
-export interface Flight { id: ID; from: string; to: string; airline: string; number: string; date: string; depart: string; arrive: string }
+export interface PriceLine { id: ID; label: string; amount: number }
+export interface PriceOption { id: ID; name: string; adult: number; child: number; total: number; hotels: HotelStay[]; /** Used when the quote is priced item by item. */ lines?: PriceLine[] }
+export interface Flight { id: ID; from: string; to: string; airline: string; number: string; date: string; depart: string; arrive: string; by?: 'flight' | 'train' | 'bus'; cabin?: string; bag?: string; stops?: string }
+export interface Cab { id: ID; date: string; time: string; type: string; vehicle: string; from: string; to: string; days: number; note: string }
+export interface Sight { id: ID; date: string; time: string; title: string; place: string; hours: string; text: string; /** Picture staff chose. An empty value means no picture. */ pic?: string }
+export interface Visa { id: ID; country: string; type: string; entry: string; stay: string; processing: string; docs: string[]; note: string }
+/** A file from outside, such as an airline ticket. Its pages are added to the end of the PDF. The id is the stored file. */
+export interface DocFile { id: ID; name: string; kind: 'pdf' | 'image'; pages: number }
+export interface Departure { id: ID; date: string; seats: number; /** Per adult. 0 means the usual price. */ price: number; /** Counted from bookings by the server. */ booked?: number }
+export interface Group { code: string; min: number; leader: string; pickup: string; departures: Departure[]; rates: PriceLine[] }
+export type Kind = 'package' | 'flights' | 'hotels' | 'cabs' | 'activities' | 'visa'
+export type Part = 'flights' | 'hotels' | 'cabs' | 'sights' | 'visa' | 'price'
 
 export interface ItineraryDoc {
+  kind: Kind; tour: 'private' | 'group'; group?: Group
   title: string; subtitle: string; customer: string; destination: string
   scene: SceneKey; cover_media_id: ID | null
   start_date: string; valid_till: string; nights: number; adults: number; children: number
   international: boolean; intro: string; highlights: string[]
   days: Day[]; options: PriceOption[]; flights: Flight[]
+  cabs: Cab[]; sights: Sight[]; visas: Visa[]; files: DocFile[]
+  /** Order of the parts after the day plan. */ order: Part[]
   inclusions: string[]; exclusions: string[]; notes: string[]
   payment_terms: string; cancellation: string
   /** Real photographs or the built-in illustrations. */
   pictures: 'photo' | 'art'; credits?: Record<string, string>
-  price_mode: 'per_person' | 'total'; discount: number
+  price_mode: 'per_person' | 'total' | 'items'; discount: number
   gst_mode: 'extra' | 'included' | 'none'; gst_pct: number; tcs_pct: number
   show: { price: boolean; breakup: boolean; hotels: boolean; flights: boolean; terms: boolean; bank: boolean; dayArt: boolean }
 }

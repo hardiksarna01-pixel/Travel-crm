@@ -1,4 +1,4 @@
-import type { Day, ItineraryDoc } from './types'
+import type { Day, ItineraryDoc, Sight } from './types'
 import data from './photos.json'
 
 /** A built-in photograph. `m` holds phrases that identify it; a phrase starting with ~ also needs the place (`at`) to appear nearby. */
@@ -54,7 +54,12 @@ export function pickFor(d: Day, a: string, doc: ItineraryDoc): { ref: string | n
   const p = photoFor(a, `${d.city} ${d.title} ${doc.destination}`); return { ref: p ? `p:${p.id}` : null, low: !!p?.low }
 }
 /** Everyone whose photo appears, for the credit line that the licences ask for. */
-export function photoCredits(doc: ItineraryDoc, cards = 3): string[] {
-  const refs = [coverRef(doc), ...dayPics(doc, cards).flatMap((d) => [d.main, ...d.cards.map((c) => c.ref)])].filter(Boolean) as string[]
-  return [...new Set(refs.map((r) => creditOf(r, doc)).filter(Boolean))]
+export function photoCredits(doc: ItineraryDoc, cards = 3): Credit[] {
+  const refs = [coverRef(doc), ...dayPics(doc, cards).flatMap((d) => [d.main, ...d.cards.map((c) => c.ref)]), ...doc.sights.map((s) => sightPic(s, doc))].filter(Boolean) as string[]
+  return [...new Set(refs)].map((r) => ({ text: creditOf(r, doc), url: isBuiltIn(r) ? byId.get(r.slice(2))?.url || '' : '' })).filter((c) => c.text)
+}
+export interface Credit { text: string; url: string }
+export function sightPic(s: Sight, doc: Pick<ItineraryDoc, 'pictures' | 'destination'>): string | null {
+  if (s.pic !== undefined) return s.pic || null
+  const p = doc.pictures === 'art' ? null : photoFor(s.title, `${s.place} ${doc.destination}`); return p ? `p:${p.id}` : null
 }

@@ -1,3 +1,4 @@
+import type { DocFile } from '../../shared/types'
 import { isBuiltIn, photoPath } from '../../shared/photos'
 export class ApiError extends Error { constructor(public status: number, m: string) { super(m) } }
 async function call<T>(method: string, path: string, data?: unknown): Promise<T> {
@@ -19,14 +20,21 @@ export const api = {
 export const qs = (o: Record<string, string | number | undefined | null | false>) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v) p.set(k, String(v)); const s = p.toString(); return s ? '?' + s : '' }
 
 /** Shrinks photos in the browser so uploads stay fast on mobile data. */
-export async function uploadImage(file: File, kind: 'photo' | 'logo' = 'photo'): Promise<string> {
+export async function uploadImage(file: File, kind: 'photo' | 'logo' | 'scan' = 'photo'): Promise<string> {
   const bmp = await createImageBitmap(file).catch(() => { throw new Error('This file is not an image we can read. Use JPG or PNG.') })
   const max = kind === 'logo' ? 600 : 1800, k = Math.min(1, max / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas')
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const x = c.getContext('2d')!
-  if (kind === 'photo') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height) }
+  if (kind !== 'logo') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height) }
   x.drawImage(bmp, 0, 0, c.width, c.height)
   const blob = await new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('Could not read this image.'))), kind === 'logo' ? 'image/png' : 'image/jpeg', 0.82))
   return (await api.post<{ id: string }>(`/library?kind=${kind}&name=${encodeURIComponent(file.name)}`, blob)).id
+}
+/** A ticket, voucher or form. PDFs keep every page, pictures become one page. */
+export async function uploadDoc(f: File): Promise<DocFile> {
+  if (f.type.startsWith('image/')) return { id: await uploadImage(f, 'scan'), name: f.name.replace(/\.\w+$/, '').slice(0, 120), kind: 'image', pages: 1 }
+  if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) throw new Error(`“${f.name}” is not a PDF or picture. Save it as a PDF first.`)
+  if (f.size > 4.2e6) throw new Error(`“${f.name}” is over 4 MB. Please use a smaller PDF.`)
+  return api.post<DocFile>(`/library/file?name=${encodeURIComponent(f.name)}`, f)
 }
 /** Works for uploaded photos and for the built-in ones, whose id starts with p: */
 export const mediaUrl = (id: string, small = false) => (isBuiltIn(id) ? photoPath(id, small) : `/api/media/${id}`)

@@ -6,6 +6,7 @@ import { insert, migrate, Where, type Db, type Row } from './db'
 import { allow, checkPassword, hashPassword, sha, token } from './auth'
 import { body, brandOut, can, fail, log, need, nextOwner, scope, type C, type Env } from './ctx'
 import { leads, tasks } from './leads'
+import { serviceFrom } from '../shared/kinds'
 import { bookings, itineraries, media, publicTrip } from './trips'
 import { admin, campaigns, dashboard } from './admin'
 import { feedback, invoices, mail, publicFeedback, publicInvoice, templates } from './office'
@@ -47,8 +48,8 @@ export function createApp(connect: () => Promise<Db>) {
 
   /* ---------- public ---------- */
   app.get('/media/:id', async (c) => {
-    const m = (await c.get('db').query('SELECT mime, bytes FROM media WHERE id = $1', [c.req.param('id')])).rows[0] || fail(404, 'Image not found.')
-    return c.body(new Uint8Array(m.bytes), 200, { 'content-type': m.mime, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' })
+    const m = (await c.get('db').query('SELECT mime, bytes, kind, name FROM media WHERE id = $1', [c.req.param('id')])).rows[0] || fail(404, 'Image not found.')
+    return c.body(new Uint8Array(m.bytes), 200, { 'content-type': m.mime, 'cache-control': `${m.kind === 'photo' || m.kind === 'logo' ? 'public' : 'private'}, max-age=31536000, immutable`, 'x-content-type-options': 'nosniff', ...(m.kind === 'file' ? { 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(m.name || 'file')}.pdf` } : {}) })
   })
   app.route('/public/trip', publicTrip); app.route('/public/invoice', publicInvoice); app.route('/public/feedback', publicFeedback)
 
@@ -190,7 +191,7 @@ export function normaliseLead(raw: Row) {
   const when = iso && !isNaN(+new Date(iso)) ? iso : null
   return {
     name: name || 'Website visitor', phone: g(30, 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber', 'whatsapp', 'tel', 'yourphone', 'userphone'), email: g(160, 'email', 'emailaddress', 'youremail', 'useremail'), city: g(80, 'city', 'departurecity', 'from'),
-    destination: g(120, 'destination', 'package', 'tour', 'place', 'packagename', 'yourdestination'), travel_date: when, nights: n(g(6, 'nights', 'duration'), 90), adults: n(g(6, 'adults', 'pax', 'persons', 'travellers', 'travelers', 'noofpersons'), 500) || 2, children: n(g(6, 'children', 'kids'), 200) || 0,
+    destination: g(120, 'destination', 'package', 'tour', 'place', 'packagename', 'yourdestination'), service: serviceFrom(g(80, 'service', 'services', 'need', 'needs', 'interestedin', 'lookingfor', 'enquiryfor', 'enquirytype') || g(1500, 'message', 'comments', 'requirement', 'requirements')), travel_date: when, nights: n(g(6, 'nights', 'duration'), 90), adults: n(g(6, 'adults', 'pax', 'persons', 'travellers', 'travelers', 'noofpersons'), 500) || 2, children: n(g(6, 'children', 'kids'), 200) || 0,
     budget: n(g(14, 'budget'), 1e10), message: [g(3800, 'message', 'comments', 'requirement', 'requirements', 'yourmessage', 'notes', 'enquiry'), day && !when ? `Travel date: ${day}` : ''].filter(Boolean).join('\n'),
     source, utm_source, utm_medium, utm_campaign: g(160, 'utmcampaign', 'campaign', 'campaignname') || (google ? String(raw.campaign_id || '') : ''), page_url: g(500, 'pageurl', 'page', 'url'),
   }

@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { FilePlus2, Search, Sparkles } from 'lucide-react'
-import { THEMES, type Brand, type Itinerary, type ItineraryDoc, type Lead, type Settings, type ThemeKey } from '../../shared/types'
+import { THEMES, type Brand, type Itinerary, type ItineraryDoc, type Kind, type Lead, type Settings, type ThemeKey } from '../../shared/types'
 import { buildFromDestination, DESTINATIONS, emptyDoc, findDestination, newDay, staysFrom } from '../../shared/destinations'
 import { addDays, plural } from '../../shared/format'
+import { KINDS } from '../../shared/kinds'
+import { newQuote, sightsOf } from '../../shared/services'
 import type { AiTrip } from '../../server/ai'
 import { api, qs } from '../lib/api'
 import { oops, useApp } from '../lib/app'
-import { Area, Art, Btn, Cover, Modal, Num, Pick, Seg } from './kit'
+import { newGroup } from './ServiceEditors'
+import { KindPicker, TOUR_ITEMS } from './kinds'
+import { Area, Art, Btn, Cover, In, Modal, Num, Pick, Seg } from './kit'
 import type { ItinRow } from './Ticket'
 
 export function fromAi(t: AiTrip, brand: Partial<Brand>, s: Settings): ItineraryDoc {
@@ -27,38 +31,52 @@ export function NewItinerary({ onClose, lead }: { onClose: () => void; lead?: Le
   const match = lead ? findDestination(lead.destination) : undefined
   const [mode, setMode] = useState<Mode>('plan'), [bid, setBid] = useState(lead?.brand_id || brandId || open[0]?.id || ''), [dest, setDest] = useState(match?.key || ''), [q, setQ] = useState(''), [busy, setBusy] = useState('')
   const pick = DESTINATIONS.find((d) => d.key === dest), [nights, setNights] = useState(lead?.nights || match?.nights || 4), b = brand(bid)!
-  const [theme, setTheme] = useState<ThemeKey>(b?.theme || 'essential')
+  const [kind, setKind0] = useState<Kind>(lead?.service || 'package'), [tour, setTour] = useState<'private' | 'group'>('private'), solo = kind !== 'package'
+  const [theme, setTheme] = useState<ThemeKey>((lead?.service || 'package') === 'package' ? b?.theme || 'essential' : 'essential')
+  const [s, setS0] = useState({ to: lead?.destination || '', from: lead?.city || '', date: lead?.travel_date || '', picks: [] as string[] }), setS = (p: Partial<typeof s>) => setS0((x) => ({ ...x, ...p })), sights = kind === 'activities' ? sightsOf(s.to) : []
+  // A single service reads best on the one-page design. A full trip uses the website's own.
+  const setKind = (k: Kind) => { setKind0(k); setTheme(k === 'package' ? b?.theme || 'essential' : 'essential'); if (k !== 'package' && mode !== 'saved') setMode('plan') }
   const [brief, setBrief] = useState(lead ? [`${lead.destination || 'Destination open'}${lead.nights ? `, ${plural(lead.nights, 'night')}` : ''}${lead.travel_date ? `, starting ${lead.travel_date}` : ''}`, `${plural(lead.adults, 'adult')}${lead.children ? `, ${plural(lead.children, 'child', 'children')}` : ''}${lead.city ? `, travelling from ${lead.city}` : ''}${lead.budget ? `, budget ₹${lead.budget.toLocaleString('en-IN')}` : ''}`, lead.message].filter(Boolean).join('\n') : '')
   const saved = useQuery({ queryKey: ['itineraries', 'templates'], queryFn: () => api.get<{ itineraries: ItinRow[] }>(`/itineraries${qs({ templates: 1 })}`) })
+  const mine = (saved.data?.itineraries || []).filter((i) => (i.kind || 'package') === kind)
   const list = useMemo(() => DESTINATIONS.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()) || d.aka?.some((a) => a.includes(q.toLowerCase()))), [q])
   const personal = (d: ItineraryDoc): ItineraryDoc => {
-    const start = lead ? lead.travel_date || '' : d.start_date
+    const start = lead ? lead.travel_date || d.start_date : d.start_date
     return lead ? { ...d, customer: lead.name, adults: Math.max(1, lead.adults), children: lead.children, start_date: start } : d
   }
-  const create = async (d: ItineraryDoc) => { const r = await api.post<Itinerary>('/itineraries', { brand_id: bid, lead_id: lead?.id || null, theme, doc: { ...personal(d), valid_till: addDays(new Date().toISOString().slice(0, 10), settings.quote_valid_days) } }); nav(`/itineraries/${r.id}`); onClose() }
+  const create = async (d: ItineraryDoc) => { const r = await api.post<Itinerary>('/itineraries', { brand_id: bid, lead_id: lead?.id || null, theme, doc: { ...personal(d), ...(tour === 'group' && !solo ? { tour, group: newGroup(d) } : {}), valid_till: addDays(new Date().toISOString().slice(0, 10), settings.quote_valid_days) } }); nav(`/itineraries/${r.id}`); onClose() }
   const run = async (key: string, f: () => Promise<unknown>) => { setBusy(key); try { await f() } catch (e) { oops(e) } finally { setBusy('') } }
   const go = () => run('go', async () => {
+    if (kind !== 'package') return create(newQuote(kind, { destination: s.to, from: s.from, start_date: s.date, nights, picks: s.picks }, b, settings))
     if (mode === 'plan') return create(buildFromDestination(dest, nights, b, settings))
     if (mode === 'ai') return create(fromAi(await askAi(brief), b, settings))
     return create({ ...emptyDoc(b, settings), nights, destination: lead?.destination || '', title: lead?.destination ? `${lead.destination}, ${nights} nights` : '', days: Array.from({ length: nights + 1 }, () => newDay()), options: [{ ...emptyDoc(b, settings).options[0], hotels: [] }] })
   })
   const copy = (i: ItinRow) => run(i.id, async () => { const r = await api.post<Itinerary>(`/itineraries/${i.id}/copy`, { lead_id: lead?.id || null, brand_id: bid }); nav(`/itineraries/${r.id}`); onClose() })
   return (
-    <Modal open size="xl" onClose={onClose} title={lead ? `New itinerary for ${lead.name}` : 'New itinerary'} foot={mode === 'saved' ? undefined : <><Btn onClick={onClose}>Cancel</Btn><Btn kind="p" busy={busy === 'go'} disabled={!bid || (mode === 'plan' && !dest) || (mode === 'ai' && brief.trim().length < 10)} icon={mode === 'ai' ? <Sparkles size={16} /> : undefined} onClick={go}>{mode === 'ai' ? (busy ? 'Writing the plan, about a minute' : 'Write the plan') : 'Create itinerary'}</Btn></>}>
+    <Modal open size="xl" onClose={onClose} title={lead ? `New quote for ${lead.name}` : 'New itinerary'} foot={mode === 'saved' ? undefined : <><Btn onClick={onClose}>Cancel</Btn><Btn kind="p" busy={busy === 'go'} disabled={!bid || (solo ? !s.to.trim() : mode === 'plan' && !dest) || (mode === 'ai' && brief.trim().length < 10)} icon={mode === 'ai' ? <Sparkles size={16} /> : undefined} onClick={go}>{mode === 'ai' ? (busy ? 'Writing the plan, about a minute' : 'Write the plan') : solo ? 'Create quote' : 'Create itinerary'}</Btn></>}>
+      <div className="mb-5"><KindPicker value={kind} onChange={setKind} /></div>
       <div className="flex flex-wrap items-end gap-3 mb-5">
-        <Seg label="Start from" value={mode} onChange={setMode} items={[['plan', 'Ready plans'], ...(ai ? [['ai', <><Sparkles size={15} />AI from a brief</>] as [Mode, React.ReactNode]] : []), ['saved', 'My templates'], ['blank', 'Blank']]} />
-        <Pick wrap="w-52" label="Website" value={bid} onChange={(e) => { setBid(e.target.value); setTheme(brand(e.target.value)?.theme || theme) }}>{open.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>
+        <Seg label="Start from" value={mode} onChange={setMode} items={solo ? [['plan', 'New quote'], ['saved', 'My templates']] : [['plan', 'Ready plans'], ...(ai ? [['ai', <><Sparkles size={15} />AI from a brief</>] as [Mode, React.ReactNode]] : []), ['saved', 'My templates'], ['blank', 'Blank']]} />
+        <Pick wrap="w-52" label="Website" value={bid} onChange={(e) => { setBid(e.target.value); if (!solo) setTheme(brand(e.target.value)?.theme || theme) }}>{open.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>
         {mode !== 'saved' && <Pick wrap="w-52" label="PDF design" value={theme} onChange={(e) => setTheme(e.target.value as ThemeKey)}>{THEMES.map((t) => <option key={t.key} value={t.key}>{t.name} ({t.tier})</option>)}</Pick>}
-        {(mode === 'plan' || mode === 'blank') && <Num wrap="w-32" label="Nights" min={1} max={mode === 'plan' ? 21 : 60} value={nights} onChange={setNights} />}
+        {!solo && mode !== 'saved' && <div><span className="lab">Who travels</span><Seg label="Who travels" value={tour} onChange={setTour} items={TOUR_ITEMS} /></div>}
+        {!solo && (mode === 'plan' || mode === 'blank') && <Num wrap="w-32" label="Nights" min={1} max={mode === 'plan' ? 21 : 60} value={nights} onChange={setNights} />}
       </div>
-      {mode === 'plan' && <><div className="relative max-w-xs mb-3"><Search size={16} className="absolute left-2.5 top-2 text-ink3" /><input aria-label="Search destinations" className="field field-sm pl-8" placeholder="Search destinations" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {solo && mode === 'plan' && <div className="grid sm:grid-cols-6 gap-3">
+        {(kind === 'flights' || kind === 'cabs') && <In wrap="sm:col-span-2" label={kind === 'flights' ? 'Flying from' : 'Pick-up from'} value={s.from} onChange={(e) => setS({ from: e.target.value })} />}
+        <In wrap="sm:col-span-2" label={kind === 'visa' ? 'Country' : kind === 'flights' ? 'Flying to' : kind === 'cabs' ? 'Going to' : 'City or destination'} list="places" value={s.to} onChange={(e) => setS({ to: e.target.value, picks: [] })} /><datalist id="places">{DESTINATIONS.map((d) => <option key={d.key} value={d.name} />)}</datalist>
+        {kind !== 'visa' && <In wrap="sm:col-span-2" label={kind === 'hotels' ? 'Check-in' : 'Date'} type="date" value={s.date} onChange={(e) => setS({ date: e.target.value })} />}{kind === 'hotels' && <Num wrap="sm:col-span-2" label="Nights" min={1} max={60} value={nights} onChange={setNights} />}
+        {sights.length > 0 && <fieldset className="sm:col-span-6"><legend className="lab">Pick from {findDestination(s.to)?.name}</legend><div className="flex flex-wrap gap-2">{sights.map((a) => { const on = s.picks.includes(a); return <button key={a} type="button" aria-pressed={on} onClick={() => setS({ picks: on ? s.picks.filter((x) => x !== a) : [...s.picks, a] })} className={`px-3 py-1.5 rounded-lg border text-[14.5px] ${on ? 'bg-jamun-t border-jamun text-jamun font-medium' : 'border-line2 hover:bg-sand'}`}>{a}</button> })}</div></fieldset>}
+      </div>}
+      {!solo && mode === 'plan' && <><div className="relative max-w-xs mb-3"><Search size={16} className="absolute left-2.5 top-2 text-ink3" /><input aria-label="Search destinations" className="field field-sm pl-8" placeholder="Search destinations" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">{list.map((d) => <button key={d.key} type="button" aria-pressed={dest === d.key} onClick={() => { setDest(d.key); if (!lead?.nights) setNights(d.nights) }} className={`text-left rounded-xl overflow-hidden border-2 transition-colors ${dest === d.key ? 'border-jamun' : 'border-line hover:border-line2'}`}><Art k={d.scene} className="w-full h-24" /><div className="px-3 py-2"><b className="font-head font-[650]">{d.name}</b><p className="text-[13px] text-ink3 leading-snug line-clamp-2">{d.tagline}</p></div></button>)}</div>
         {!list.length && <p className="text-ink2 py-6">No ready plan for that yet. {ai ? 'Use AI from a brief, or start blank.' : 'Start blank and save it as a template.'}</p>}
         {pick && nights > pick.days.length + 1 && <p className="text-[14px] text-ink2 mt-3">This plan covers {plural(pick.days.length + 1, 'night')}. The extra days are added as free days you can fill in.</p>}</>}
       {mode === 'ai' && <Area label="Describe the trip" rows={9} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={'Dubai 5 nights for a couple, last week of January.\nThey want the desert safari, a yacht dinner and one free day for shopping. Vegetarian food.'} hint="Write it the way you would brief a colleague. Prices and hotel names are left for you to fill in." />}
-      {mode === 'saved' && (saved.data?.itineraries.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">{saved.data.itineraries.map((i) => <button key={i.id} type="button" disabled={!!busy} onClick={() => copy(i)} className="text-left rounded-xl overflow-hidden border-2 border-line hover:border-jamun disabled:opacity-60"><Cover k={i.scene || 'voyage'} media={i.cover_media_id} className="w-full h-24" /><div className="px-3 py-2"><b className="font-head font-[650] block truncate">{i.title}</b><span className="text-[13px] text-ink3">{plural(Number(i.nights) || 0, 'night')}, {brand(i.brand_id)?.name}</span></div></button>)}</div> : <p className="text-ink2 py-8 text-center">No templates yet. Open any itinerary and choose “Save as template” from its menu.</p>)}
+      {mode === 'saved' && (mine.length ? <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">{mine.map((i) => <button key={i.id} type="button" disabled={!!busy} onClick={() => copy(i)} className="text-left rounded-xl overflow-hidden border-2 border-line hover:border-jamun disabled:opacity-60"><Cover k={i.scene || 'voyage'} media={i.cover_media_id} className="w-full h-24" /><div className="px-3 py-2"><b className="font-head font-[650] block truncate">{i.title}</b><span className="text-[13px] text-ink3">{[Number(i.nights) ? plural(Number(i.nights), 'night') : '', i.tour === 'group' ? 'group tour' : '', brand(i.brand_id)?.name].filter(Boolean).join(', ')}</span></div></button>)}</div> : <p className="text-ink2 py-8 text-center">{solo ? `No ${KINDS[kind].name.toLowerCase()} templates yet.` : 'No templates yet.'} Open any itinerary and choose “Save as template” from its menu.</p>)}
       {mode === 'blank' && <div className="flex items-start gap-3 bg-sand rounded-xl p-4"><FilePlus2 size={20} className="text-jamun mt-0.5" /><p className="text-ink2">Starts with {plural(nights + 1, 'empty day')} and your usual inclusions, exclusions and payment terms.</p></div>}
-      {!lead && mode !== 'saved' && mode !== 'ai' && <p className="text-[14px] text-ink3 mt-4">You can add the guest’s name and dates in the next step. Start from a lead to fill them in automatically.</p>}
+      {!lead && !solo && mode !== 'saved' && mode !== 'ai' && <p className="text-[14px] text-ink3 mt-4">You can add the guest’s name and dates in the next step. Start from a lead to fill them in automatically.</p>}
     </Modal>
   )
 }

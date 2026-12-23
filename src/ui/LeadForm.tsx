@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { ClipboardPaste, Sparkles, TriangleAlert } from 'lucide-react'
-import { SOURCES, STAGE_LABEL, type Lead } from '../../shared/types'
+import { SOURCES, STAGE_LABEL, type Kind, type Lead } from '../../shared/types'
 import { DESTINATIONS } from '../../shared/destinations'
+import { KIND_KEYS, KINDS, serviceFrom } from '../../shared/kinds'
 import { api, qs } from '../lib/api'
 import { oops, toast, useApp, useDebounced } from '../lib/app'
 import { Area, Btn, In, Modal, Num, Pick, Rupee } from './kit'
@@ -15,6 +16,7 @@ export function readMessage(t: string): Partial<Lead> {
   const email = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0]; if (email) o.email = email
   const name = t.match(/(?:name\s*[:\-]\s*|my name is\s+|this is\s+|mera naam\s+|i am\s+|i'm\s+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})/i)?.[1]; if (name) o.name = name.replace(/\s+(hai|and|from|looking|want|we)\b.*$/i, '').trim()
   const low = t.toLowerCase(), d = DESTINATIONS.find((x) => low.includes(x.name.toLowerCase()) || x.aka?.some((a) => new RegExp(`\\b${a}\\b`).test(low))); if (d) o.destination = d.name
+  o.service = serviceFrom(low)
   const n = low.match(/(\d{1,2})\s*(?:nights?|raat|n\b)/), dd = low.match(/(\d{1,2})\s*(?:days?|din)\b/); if (n) o.nights = +n[1]; else if (dd) o.nights = Math.max(1, +dd[1] - 1)
   const a = low.match(/(\d{1,2})\s*(?:adults?|people|persons?|pax|log|members?)/); if (a) o.adults = +a[1]; else if (/\b(honeymoon|couple|wife|husband)\b/.test(low)) o.adults = 2
   const c = low.match(/(\d{1,2})\s*(?:kids?|child(?:ren)?|bacch?e|bacha)/); if (c) o.children = +c[1]
@@ -24,7 +26,7 @@ export function readMessage(t: string): Partial<Lead> {
 
 export function LeadForm({ onClose, lead, onSaved }: { onClose: () => void; lead?: Lead; onSaved?: (l: Lead) => void }) {
   const { brands, brandId, users, me, can, ai } = useApp(), qc = useQueryClient(), nav = useNavigate(), open = brands.filter((b) => b.active)
-  const [f, setF] = useState(() => ({ brand_id: lead?.brand_id || brandId || open[0]?.id || '', name: lead?.name || '', phone: lead?.phone || '', email: lead?.email || '', city: lead?.city || '', destination: lead?.destination || '', travel_date: lead?.travel_date || '', nights: lead?.nights ?? null as number | null, adults: lead?.adults ?? 2, children: lead?.children ?? 0, budget: lead?.budget ?? null as number | null, source: lead?.source || 'Phone call', priority: lead?.priority || 'warm', message: lead?.message || '', owner_id: lead ? lead.owner_id : me.id as string | null }))
+  const [f, setF] = useState(() => ({ brand_id: lead?.brand_id || brandId || open[0]?.id || '', name: lead?.name || '', phone: lead?.phone || '', email: lead?.email || '', city: lead?.city || '', destination: lead?.destination || '', travel_date: lead?.travel_date || '', service: lead?.service || 'package' as Kind, nights: lead?.nights ?? null as number | null, adults: lead?.adults ?? 2, children: lead?.children ?? 0, budget: lead?.budget ?? null as number | null, source: lead?.source || 'Phone call', priority: lead?.priority || 'warm', message: lead?.message || '', owner_id: lead ? lead.owner_id : me.id as string | null }))
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }))
   const [busy, setBusy] = useState(false), [paste, setPaste] = useState(''), [mode, setMode] = useState(false), [reading, setReading] = useState(false)
   const ph = useDebounced(f.phone, 400), dup = useQuery({ queryKey: ['dup', ph], enabled: !lead && ph.replace(/\D/g, '').length >= 10, queryFn: () => api.get<{ matches: Lead[] }>(`/leads/check${qs({ phone: ph })}`) })
@@ -57,6 +59,7 @@ export function LeadForm({ onClose, lead, onSaved }: { onClose: () => void; lead
         {!!dup.data?.matches.length && <div className="sm:col-span-6 flex gap-2.5 bg-gold-t rounded-xl px-3 py-2.5"><TriangleAlert size={18} className="text-gold2 shrink-0 mt-0.5" /><div>This number already has a lead: {dup.data.matches.map((m) => <button type="button" key={m.id} className="link mr-2" onClick={() => { nav(`/leads/${m.id}`); onClose() }}>{m.name}, {m.destination || 'no destination'} ({STAGE_LABEL[m.status]})</button>)}</div></div>}
         <Pick wrap="sm:col-span-2" label="Website" value={f.brand_id} onChange={(e) => set({ brand_id: e.target.value })}>{open.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Pick>
         <In wrap="sm:col-span-2" label="Destination" list="dests" value={f.destination} onChange={(e) => set({ destination: e.target.value })} /><datalist id="dests">{DESTINATIONS.map((d) => <option key={d.key} value={d.name} />)}</datalist>
+        <Pick wrap="sm:col-span-2" label="Needs" value={f.service} onChange={(e) => set({ service: e.target.value as Kind })}>{KIND_KEYS.map((k) => <option key={k} value={k}>{KINDS[k].one}</option>)}</Pick>
         <In wrap="sm:col-span-2" label="Travelling from" value={f.city} onChange={(e) => set({ city: e.target.value })} />
         <In wrap="sm:col-span-2" label="Travel date" type="date" value={f.travel_date} onChange={(e) => set({ travel_date: e.target.value })} />
         <Num wrap="sm:col-span-1" label="Nights" value={f.nights || 0} max={90} onChange={(n) => set({ nights: n || null })} />

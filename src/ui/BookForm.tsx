@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { Plus, X } from 'lucide-react'
 import type { Booking, Itinerary, Lead, ScheduleItem } from '../../shared/types'
 import { addDays, money, todayIST, uid } from '../../shared/format'
+import { span } from '../../shared/kinds'
 import { netCost, priceOption } from '../../shared/pricing'
 import { api } from '../lib/api'
 import { oops, toast, useApp } from '../lib/app'
@@ -20,8 +21,8 @@ export function ScheduleEditor({ items, total, onChange, start }: { items: Sched
 }
 export function BookForm({ lead, it, onClose }: { lead?: Lead; it?: Itinerary; onClose: () => void }) {
   const { can, brands, brandId } = useApp(), qc = useQueryClient(), nav = useNavigate(), doc = it?.doc, priced = (doc?.options || []).filter((o) => priceOption(doc!, o).total > 0)
-  const [opt, setOpt] = useState(priced[0]?.id || ''), t0 = priced[0] ? priceOption(doc!, priced[0]).total : lead?.value || 0, start0 = doc?.start_date || lead?.travel_date || ''
-  const [f, set0] = useState({ brand_id: it?.brand_id || lead?.brand_id || brandId || brands.find((b) => b.active)?.id || '', customer: lead?.name || doc?.customer || '', phone: lead?.phone || '', email: lead?.email || '', destination: doc?.destination || lead?.destination || '', start_date: start0, end_date: start0 ? addDays(start0, doc?.nights ?? lead?.nights ?? 0) : '', total: t0, cost: netCost(it?.costing) })
+  const [opt, setOpt] = useState(priced[0]?.id || ''), t0 = priced[0] ? priceOption(doc!, priced[0]).total : lead?.value || 0, start0 = (doc && span(doc).start) || lead?.travel_date || ''
+  const [f, set0] = useState({ brand_id: it?.brand_id || lead?.brand_id || brandId || brands.find((b) => b.active)?.id || '', customer: lead?.name || doc?.customer || '', phone: lead?.phone || '', email: lead?.email || '', destination: doc?.destination || lead?.destination || '', start_date: start0, end_date: doc ? span(doc).end : start0 ? addDays(start0, lead?.nights ?? 0) : '', total: t0, cost: netCost(it?.costing) })
   const set = (p: Partial<typeof f>) => set0((x) => ({ ...x, ...p })), t = todayIST()
   const mk = (total: number): ScheduleItem[] => [{ id: uid(), label: 'Advance', amount: Math.round(total / 2), due: t }, { id: uid(), label: 'Balance', amount: total - Math.round(total / 2), due: start0 && addDays(start0, -7) > t ? addDays(start0, -7) : t }]
   const [sched, setSched] = useState(() => mk(t0)), [busy, setBusy] = useState(false), sum = sched.reduce((s, i) => s + i.amount, 0)

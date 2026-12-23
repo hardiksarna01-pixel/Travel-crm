@@ -310,9 +310,9 @@ export function staysFrom(days: Day[], stars = 4): HotelStay[] {
 
 export function emptyDoc(brand: Partial<Brand>, s: Settings): ItineraryDoc {
   return {
-    title: '', subtitle: '', customer: '', destination: '', scene: brand.scene || 'voyage', cover_media_id: null, pictures: 'photo',
+    kind: 'package', tour: 'private', title: '', subtitle: '', customer: '', destination: '', scene: brand.scene || 'voyage', cover_media_id: null, pictures: 'photo',
     start_date: '', valid_till: addDays(todayIST(), s.quote_valid_days), nights: 3, adults: 2, children: 0, international: false,
-    intro: '', highlights: [], days: [], options: [{ id: uid(), name: 'Standard', adult: 0, child: 0, total: 0, hotels: [] }], flights: [],
+    intro: '', highlights: [], days: [], options: [{ id: uid(), name: 'Standard', adult: 0, child: 0, total: 0, hotels: [] }], flights: [], cabs: [], sights: [], visas: [], files: [], order: ['flights', 'hotels', 'cabs', 'sights', 'visa', 'price'],
     inclusions: [...BASE_INC], exclusions: [...BASE_EXC], notes: [], payment_terms: brand.payment_terms || '', cancellation: brand.cancellation || '',
     price_mode: 'per_person', discount: 0, gst_mode: 'extra', gst_pct: s.gst_pct, tcs_pct: s.tcs_pct,
     show: { price: true, breakup: true, hotels: true, flights: true, terms: true, bank: false, dayArt: true },

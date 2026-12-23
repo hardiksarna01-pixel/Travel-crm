@@ -1,5 +1,6 @@
-import { fmtDate, uid } from './format'
-import type { Booking, Brand, ID, ItineraryDoc, Settings } from './types'
+import { fmtDate, pax, uid } from './format'
+import { lengthText } from './kinds'
+import type { Booking, Brand, ID, ItineraryDoc, Kind, Settings } from './types'
 
 /** First two digits of a GSTIN. Used for place of supply. */
 export const STATES: [string, string][] = [
@@ -59,6 +60,10 @@ export function sellerOf(b: Brand, s: Settings): InvoiceDoc['seller'] {
   const own = !!b.gstin, gstin = b.gstin || s.gstin || ''
   return { name: b.legal_name || (own ? b.name : s.legal_name || s.company_name), address: (own ? b.address : s.address) || b.address || s.address || '', state: gstin.slice(0, 2) || s.state || '', gstin, phone: b.phone, email: b.email }
 }
+/** Codes for single services. Packages and activities use the code in Settings. */
+const SAC: Partial<Record<Kind, string>> = { flights: '998551', hotels: '998552', cabs: '996601', visa: '998559' }
+/** What was sold, in words an accountant can match to the booking. */
+export function billLabel(dest: string, kind: Kind = 'package') { const d = dest.trim(); return ({ package: `${d || 'Holiday'} tour package`, flights: `Air tickets${d ? `, ${d}` : ''}`, hotels: `Hotel booking${d ? `, ${d}` : ''}`, cabs: `Cab hire${d ? `, ${d}` : ''}`, activities: `Tickets and activities${d ? `, ${d}` : ''}`, visa: `${d ? `${d} visa` : 'Visa'} assistance` })[kind] }
 const cents = (n: number, pct: number) => r2(n / (1 + pct / 100))
 export function newInvoice(b: Booking, brand: Brand, s: Settings, kind: InvoiceKind, trip?: ItineraryDoc | null, was?: InvoiceDoc): InvoiceDoc {
   const seller = sellerOf(brand, s), tcs = trip?.international && trip.tcs_pct ? trip.tcs_pct : 0
@@ -66,7 +71,7 @@ export function newInvoice(b: Booking, brand: Brand, s: Settings, kind: InvoiceK
   return {
     seller, buyer: was?.buyer || { name: b.customer, address: '', state: '', gstin: '', phone: b.phone, email: b.email || '' },
     // The booking total is what the guest pays, tax included, so tax is worked out backwards from it.
-    lines: [{ id: uid(), label: `${b.destination || 'Holiday'} tour package`, detail: trip ? `${trip.nights} nights, ${trip.adults + trip.children} guests` : '', sac: s.sac || '998555', qty: 1, rate: cents(b.total, tcs) }],
+    lines: [{ id: uid(), label: billLabel(b.destination, trip?.kind), detail: trip ? [lengthText(trip), pax(trip.adults, trip.children)].filter(Boolean).join(', ') : '', sac: SAC[trip?.kind || 'package'] || s.sac || '998555', qty: 1, rate: cents(b.total, tcs) }],
     discount: 0, gst_mode: seller.gstin ? 'included' : 'none', gst_pct: trip?.gst_pct || s.gst_pct, tcs_pct: tcs, trip: [b.destination, when].filter(Boolean).join(', '), note: s.invoice_note || '', due_on: '', received: kind === 'credit' ? 0 : b.paid, show_pay: b.paid < b.total, against: '', against_date: '',
   }
 }

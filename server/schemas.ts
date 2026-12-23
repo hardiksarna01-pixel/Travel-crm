@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { gstinProblem, stateName } from '../shared/invoice'
 import { payName, payProblem } from '../shared/pay'
-import { ALL_PERMISSIONS, PRIORITIES, STAGES } from '../shared/types'
+import { KIND_KEYS, PART_KEYS } from '../shared/kinds'
+import { ALL_PERMISSIONS, PRIORITIES, STAGES, type Kind, type Part } from '../shared/types'
 
 const s = (max: number) => z.string().trim().max(max)
 const txt = (max: number) => s(max).default('')
@@ -11,7 +12,7 @@ const amt = z.coerce.number().min(0).max(1e10)
 
 export const leadFields = z.object({
   brand_id: s(40).min(1), name: s(120).min(1, 'Enter the guest’s name'), phone: s(30), email: s(160), city: s(80), destination: s(120),
-  travel_date: date, nights: int(0, 90).nullable(), adults: int(0, 500), children: int(0, 200), budget: amt.nullable(),
+  travel_date: date, service: z.enum(KIND_KEYS as [Kind, ...Kind[]]), nights: int(0, 90).nullable(), adults: int(0, 500), children: int(0, 200), budget: amt.nullable(),
   status: z.enum(STAGES), priority: z.enum(PRIORITIES), source: s(40), message: s(4000), owner_id: s(40).nullable(),
   lost_reason: s(80), value: amt, utm_source: s(120), utm_medium: s(120), utm_campaign: s(160), page_url: s(500),
 }).partial()
@@ -19,7 +20,14 @@ export const leadNew = leadFields.required({ brand_id: true, name: true })
 
 const id = s(40)
 const strs = (n: number, len = 400) => z.array(s(len)).max(n).default([])
+const row = { id, label: txt(160), amount: amt.default(0) }
+export const fileSchema = z.object({ id, name: txt(160), kind: z.enum(['pdf', 'image']), pages: int(1, 60) })
 export const docSchema = z.object({
+  kind: z.enum(KIND_KEYS as [Kind, ...Kind[]]).default('package'), tour: z.enum(['private', 'group']).default('private'),
+  group: z.object({
+    code: txt(40), min: int(0, 500).default(0), leader: txt(120), pickup: txt(300), rates: z.array(z.object(row)).max(12).default([]),
+    departures: z.array(z.object({ id, date: txt(10), seats: int(0, 1000).default(0), price: amt.default(0), booked: int(0, 100000).optional() })).max(60).default([]),
+  }).optional(),
   title: txt(160), subtitle: txt(240), customer: txt(120), destination: txt(120),
   scene: z.enum(['dubai', 'jungle', 'kerala', 'rajasthan', 'himalaya', 'beach', 'kashmir', 'temple', 'city', 'alps', 'taj', 'voyage']).default('voyage'),
   cover_media_id: id.nullable().default(null), start_date: txt(10), valid_till: txt(10),
@@ -30,13 +38,17 @@ export const docSchema = z.object({
     meals: z.object({ b: z.boolean(), l: z.boolean(), d: z.boolean() }).default({ b: false, l: false, d: false }), stay: txt(160), transfer: txt(300), media_id: id.nullable().default(null), pics: z.record(z.string().max(400), id).optional(),
   })).max(60).default([]),
   options: z.array(z.object({
-    id, name: txt(60), adult: amt.default(0), child: amt.default(0), total: amt.default(0),
+    id, name: txt(60), adult: amt.default(0), child: amt.default(0), total: amt.default(0), lines: z.array(z.object(row)).max(30).optional(),
     hotels: z.array(z.object({ id, city: txt(80), name: txt(160), stars: int(0, 7).default(0), nights: int(0, 90).default(1), room: txt(120), meal: txt(120) })).max(30).default([]),
   })).min(1).max(5),
-  flights: z.array(z.object({ id, from: txt(60), to: txt(60), airline: txt(60), number: txt(20), date: txt(10), depart: txt(10), arrive: txt(10) })).max(20).default([]),
+  flights: z.array(z.object({ id, from: txt(60), to: txt(60), airline: txt(60), number: txt(20), date: txt(10), depart: txt(10), arrive: txt(10), by: z.enum(['flight', 'train', 'bus']).optional(), cabin: s(40).optional(), bag: s(80).optional(), stops: s(60).optional() })).max(20).default([]),
+  cabs: z.array(z.object({ id, date: txt(10), time: txt(10), type: txt(60), vehicle: txt(80), from: txt(120), to: txt(120), days: int(1, 90).default(1), note: txt(300) })).max(40).default([]),
+  sights: z.array(z.object({ id, date: txt(10), time: txt(10), title: txt(400), place: txt(120), hours: txt(60), text: txt(1200), pic: id.optional() })).max(60).default([]),
+  visas: z.array(z.object({ id, country: txt(80), type: txt(80), entry: txt(60), stay: txt(60), processing: txt(80), docs: strs(30, 300), note: txt(600) })).max(10).default([]),
+  files: z.array(fileSchema).max(20).default([]), order: z.array(z.enum(PART_KEYS as [Part, ...Part[]])).max(6).default([]),
   inclusions: strs(40), exclusions: strs(40), notes: strs(40), payment_terms: txt(3000), cancellation: txt(3000),
   pictures: z.enum(['photo', 'art']).default('photo'), credits: z.record(id, s(300)).optional(),
-  price_mode: z.enum(['per_person', 'total']).default('per_person'), discount: amt.default(0), gst_mode: z.enum(['extra', 'included', 'none']).default('extra'),
+  price_mode: z.enum(['per_person', 'total', 'items']).default('per_person'), discount: amt.default(0), gst_mode: z.enum(['extra', 'included', 'none']).default('extra'),
   gst_pct: z.coerce.number().min(0).max(50).default(5), tcs_pct: z.coerce.number().min(0).max(50).default(0),
   show: z.object({ price: z.boolean(), breakup: z.boolean(), hotels: z.boolean(), flights: z.boolean(), terms: z.boolean(), bank: z.boolean(), dayArt: z.boolean() }),
 })

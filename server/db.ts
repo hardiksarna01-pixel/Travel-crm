@@ -37,7 +37,7 @@ const MIGRATIONS: string[] = [
   CREATE TABLE brands (id text PRIMARY KEY, slug text NOT NULL UNIQUE, name text NOT NULL, domain text NOT NULL DEFAULT '', data jsonb NOT NULL DEFAULT '{}',
     capture_key text NOT NULL UNIQUE, active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now());
   CREATE TABLE leads (id text PRIMARY KEY, ref serial, brand_id text NOT NULL REFERENCES brands(id), name text NOT NULL, phone text NOT NULL DEFAULT '', phone_norm text NOT NULL DEFAULT '',
-    email text NOT NULL DEFAULT '', city text NOT NULL DEFAULT '', destination text NOT NULL DEFAULT '', travel_date text, nights int, adults int NOT NULL DEFAULT 2, children int NOT NULL DEFAULT 0,
+    email text NOT NULL DEFAULT '', city text NOT NULL DEFAULT '', destination text NOT NULL DEFAULT '', travel_date text, service text NOT NULL DEFAULT 'package', nights int, adults int NOT NULL DEFAULT 2, children int NOT NULL DEFAULT 0,
     budget double precision, status text NOT NULL DEFAULT 'new', priority text NOT NULL DEFAULT 'warm', source text NOT NULL DEFAULT 'Website',
     utm_source text NOT NULL DEFAULT '', utm_medium text NOT NULL DEFAULT '', utm_campaign text NOT NULL DEFAULT '', page_url text NOT NULL DEFAULT '', message text NOT NULL DEFAULT '',
     owner_id text REFERENCES users(id) ON DELETE SET NULL, lost_reason text NOT NULL DEFAULT '', value double precision NOT NULL DEFAULT 0,

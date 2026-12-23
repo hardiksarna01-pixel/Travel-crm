@@ -1,7 +1,7 @@
 import { Document, Image, Link, Page, pdf, Text, View } from '@react-pdf/renderer'
 import { invoiceSum, invoiceTitle, paise, sameState, stateName, type Invoice } from '../../shared/invoice'
 import { payName, payRows, upiLink } from '../../shared/pay'
-import type { Booking, Payment } from '../../shared/types'
+import type { Booking, DocFile, Payment } from '../../shared/types'
 import { fmtDate, money } from '../../shared/format'
 import { rupeesInWords } from '../../shared/words'
 import { deep, F, fonts, mix, pageNo, prep, Qr, type PdfBrand, type TripPdf } from './base'
@@ -9,7 +9,19 @@ import { DRAW } from './themes'
 
 export type { TripPdf, PdfBrand }
 export function TripDoc(t: TripPdf) { const x = prep(t); return <Document title={x.doc.title || x.doc.destination} author={x.brand.name} subject={`Itinerary ${x.ref}`}>{DRAW[t.theme](x)}</Document> }
-export async function tripPdf(t: TripPdf): Promise<Blob> { fonts(t.base); return pdf(TripDoc(t)).toBlob() }
+export async function tripPdf(t: TripPdf): Promise<Blob> { fonts(t.base); const b = await pdf(TripDoc(t)).toBlob(); return t.doc.files.length ? attach(b, t.doc.files, t.base) : b }
+/** Adds the pages of tickets, vouchers and forms after the itinerary. */
+async function attach(main: Blob, files: DocFile[], base: string): Promise<Blob> {
+  const { PDFDocument } = await import('@cantoo/pdf-lib'), out = await PDFDocument.load(await main.arrayBuffer(), { updateMetadata: false }), W = 595.28, H = 841.89, m = 28
+  const got = await Promise.all(files.map(async (f) => { const r = await fetch(`${base}/api/media/${f.id}`); if (!r.ok) throw new Error(`“${f.name}” is missing. Remove it from Files and add it again.`); return { bytes: await r.arrayBuffer(), png: r.headers.get('content-type') === 'image/png' } }))
+  for (const [i, f] of files.entries()) {
+    const { bytes, png } = got[i]
+    if (f.kind === 'pdf') { const src = await PDFDocument.load(bytes); (await out.copyPages(src, src.getPageIndices())).forEach((p) => out.addPage(p)); continue }
+    const img = await (png ? out.embedPng(bytes) : out.embedJpg(bytes)), wide = img.width > img.height, [pw, ph] = wide ? [H, W] : [W, H], z = Math.min((pw - m * 2) / img.width, (ph - m * 2) / img.height, 1.5), w = img.width * z, h = img.height * z
+    out.addPage([pw, ph]).drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h })
+  }
+  return new Blob([(await out.save()) as BlobPart], { type: 'application/pdf' })
+}
 
 export function ReceiptDoc({ booking: b, payment: p, brand, base }: { booking: Booking; payment: Payment; brand: PdfBrand; base: string }) {
   const c = deep(brand.color), soft = '#66555D', bal = Math.max(0, b.total - b.paid), A = F('Anek')
