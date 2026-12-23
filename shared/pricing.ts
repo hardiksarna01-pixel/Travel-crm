@@ -32,7 +32,7 @@ export function departurePrice(doc: ItineraryDoc, d: { price: number }) {
 export function priceRows(doc: ItineraryDoc, o: PriceOption): [string, number][] {
   const p = priceOption(doc, o), r: [string, number][] = []
   if (doc.price_mode === 'items') r.push(...(o.lines || []).filter((l) => l.amount).map((l): [string, number] => [l.label || 'Service', l.amount]))
-  else if (doc.price_mode === 'per_person') { if (doc.adults && o.adult) r.push([`${plural(doc.adults, 'adult')} × ${money(o.adult)}`, o.adult * doc.adults]); if (doc.children && o.child) r.push([`${plural(doc.children, 'child', 'children')} × ${money(o.child)}`, o.child * doc.children]) }
+  else if (doc.price_mode === 'per_person') { if (doc.adults && o.adult) r.push([isBrochure(doc) ? 'Tour price' : `${plural(doc.adults, 'adult')} × ${money(o.adult)}`, o.adult * doc.adults]); if (doc.children && o.child) r.push([`${plural(doc.children, 'child', 'children')} × ${money(o.child)}`, o.child * doc.children]) }
   else r.push([`${KINDS[doc.kind].one}, ${pax(doc.adults, doc.children)}`, p.base])
   if (p.discount) r.push(['Discount', -p.discount]); if (p.gst) r.push([`GST ${doc.gst_pct}%`, p.gst]); if (p.tcs) r.push([`TCS ${doc.tcs_pct}%`, p.tcs])
   return r

@@ -1,6 +1,6 @@
 # TravDeals CRM
 
-One CRM for every travel website you run: leads, follow-ups, itineraries (PDF, web page and WhatsApp), bookings, payments, campaigns and admin controls.
+One CRM for every travel website you run: leads, follow-ups, vendor packages, itineraries (PDF, web page and WhatsApp), bookings, payments, invoices, email, feedback, campaigns and admin controls.
 
 ## Put it on Netlify
 
@@ -17,6 +17,11 @@ One CRM for every travel website you run: leads, follow-ups, itineraries (PDF, w
 | `DATABASE_URL` | Only for your own Postgres | Used instead of Netlify Database |
 | `ANTHROPIC_API_KEY` | No | Turns on the AI itinerary writer and lead reader. Netlify's AI Gateway may set it for you |
 | `AI_MODEL` | No | Overrides the AI model |
+| `SMTP_URL` | No | Sends email from the CRM, for example `smtps://name%40domain.in:PASSWORD@smtp.zoho.in:465` |
+| `MAIL_FROM` | Only if the SMTP user name is not an email address | The address emails are sent from |
+| `SMTP_URL_DUBAIHOLIDAYS`, `MAIL_FROM_DUBAIHOLIDAYS` | No | A different mailbox for one website. The ending is the website's address without `www` and `.in` or `.com`, in capitals, with `_` for a hyphen or dot |
+
+Put `%40` for `@` in the user name, and encode special characters in the password the same way. Without `SMTP_URL`, staff copy the finished email into Gmail or Outlook.
 
 ## First hour
 
@@ -27,18 +32,56 @@ One CRM for every travel website you run: leads, follow-ups, itineraries (PDF, w
 
 ## Bring in leads from your websites
 
-Each website has its own key in **Admin, Websites, Leads**, with ready-to-copy code.
+Each website has its own key in **Admin, Websites, Lead capture**, with ready-to-copy code.
 
 - **Form on a page**: `<script src="https://YOUR-CRM/embed.js" data-key="KEY" async></script>`
 - **Floating button**: add `data-mode="popup"`.
 - **Form you already have**: add `data-form="#my-form"`. The CRM gets a copy and your form carries on as before.
+- **Page that sells one service**: add `data-service="flights"` (or `hotels`, `cabs`, `activities`, `visa`) to pre-select it.
 - **Google Ads lead forms**: paste the webhook address and key into the lead form's webhook settings.
 - **Meta lead ads, IndiaMART, WordPress and others**: send a POST to the same address from Zapier, Make or Pabbly. JSON and normal form posts both work.
 
 Campaign tags (`utm_source`, `utm_campaign`, `gclid`, `fbclid`) are remembered while the visitor browses. Campaigns match a lead when the `utm_campaign` values are the same.
 
+## Lead statuses
+
+The CRM works these out from what has happened, so nobody has to keep them up to date. The dashboard and the Leads filters use them.
+
+| Status | When |
+| --- | --- |
+| New | Nobody has contacted them yet |
+| Hot | Marked hot, negotiating, or opened a quote in the last 3 days |
+| Warm | In touch and still comparing |
+| Cold | Marked cold, or no activity for 14 days |
+| About to pay | Accepted a quote or booked, but has not paid anything |
+| Part paid | Paid some of the booking |
+| Paid | Paid in full |
+| Lost | Marked lost, or the booking was cancelled |
+
+## Move leads in and out
+
+- **Leads, Import** reads Excel, CSV or pasted rows. It recognises the usual column names of Meta, Google Ads, Zoho, HubSpot, LeadSquared and IndiaMART files, lets you correct the matches, and finds people who are already saved. An import can be taken back.
+- **Leads, Export** writes files for Excel, Zoho CRM, HubSpot, Salesforce, LeadSquared, WhatsApp broadcast tools, phone contacts, Meta custom audiences and Google Ads customer match.
+- Imported leads do not start follow-up plans, so old lists do not flood the team.
+
+## Follow-ups
+
+- **Follow-ups** lists who to call or message today, with the message already written in English or Hinglish.
+- Plans add the next follow-up when an enquiry arrives, a quote is sent or a trip is booked. Change the plans and messages in **Admin, Follow-ups**.
+- Nothing goes to a guest until someone taps send.
+
+## Vendors
+
+- **Vendors, Import** reads pasted WhatsApp messages, emails, PDFs, Word and Excel files, several packages and vendors at a time, with departure dates, seats and net rates. You check everything before it is saved. Photos and scanned PDFs need the AI key.
+- Set your markup and exchange rates on the Vendors page.
+- While you plan a trip, the CRM shows matching vendor packages, group departures and your own earlier itineraries, and can start a quote from any of them.
+- Net rates are visible only to people whose role allows it. They never appear on a PDF, guest page or message.
+
 ## Itineraries
 
+- One type for each request: complete package, flights, hotels, cabs, activities or visa. Each has its own fields, prices and PDF.
+- **Combine** joins several quotes into one itinerary by drag and drop. Tickets, vouchers and other PDFs can be dropped in too, and their pages are added at the end.
+- Private trips are priced for one guest. Group tours have departure dates, seats, a tour manager and rates per sharing type. A group tour without a guest name prints as a brochure.
 - Five PDF designs: Essential and Postcard (basic), Signature, Maharaja and Wilderness (premium). All use the website's own name, colours and logo.
 - WhatsApp text in five lengths, in English or Hinglish.
 - A private web page for the guest, who can accept or ask for changes. You see when it is opened.
@@ -48,6 +91,12 @@ Campaign tags (`utm_source`, `utm_campaign`, `gclid`, `fbclid`) are remembered w
 - `shared/photos.json` lists the built-in photographs and the words that match each one to an activity. Files are in `public/photos`, with small versions in `public/photos/s`.
 - In the editor, **Days** shows the picture for each activity. Tap one to swap it, upload your own, or search Wikimedia Commons, which covers places outside the built-in list. **Find photos** fills the gaps for a whole trip.
 - Only licences that allow commercial use are offered. The photographer's credit is printed on the PDF and the guest page. The licences require it, so please leave it in.
+
+## Bookings, invoices and feedback
+
+- A booking holds payments, the traveller list with document checks, and what you owe each vendor by date.
+- Invoices follow the GST number, address and SAC codes in **Admin, Settings** or on the website. Each website has its own number series, and an issued invoice can be cancelled but not edited. The tax rates and SAC codes are starting values, so have your CA check them first.
+- Feedback forms open from a link for one guest, or from a public link and QR code for each website. A rating of 3 stars or less creates a call for the trip's owner.
 
 ## Run it on your computer
 
