@@ -1,5 +1,303 @@
 [
 {
+"id":"miracle-garden",
+"name":"Dubai Miracle Garden",
+"at":"dubai",
+"m":[
+"miracle garden"
+],
+"by":"Abrar Alnasheet",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Miracle_garden.jpg"
+},
+{
+"id":"garjiya-temple",
+"name":"Garjiya Devi Temple",
+"at":"corbett|ramnagar|uttarakhand",
+"m":[
+"garjiya",
+"garjiya devi",
+"girija devi"
+],
+"by":"Anni in",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:Garjiya_Devi_Temple_Ramnagar.jpg"
+},
+{
+"id":"corbett-falls",
+"name":"Corbett Falls",
+"at":"corbett|kaladhungi|ramnagar|uttarakhand",
+"m":[
+"corbett falls",
+"corbett waterfall"
+],
+"low":true,
+"by":"Ana 182",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Beautiful_Corbett_Falls_01.jpg"
+},
+{
+"id":"saheliyon-ki-bari",
+"name":"Saheliyon ki Bari",
+"at":"udaipur|rajasthan",
+"m":[
+"saheliyon",
+"sahelion"
+],
+"by":"Gerd Eichmann",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Udaipur-Frauengarten-06-2018-gje.jpg"
+},
+{
+"id":"betaab-valley",
+"name":"Betaab Valley",
+"at":"pahalgam|kashmir",
+"m":[
+"betaab"
+],
+"by":"Narender9",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:Betaab_Valley,Kashmir.jpg"
+},
+{
+"id":"shankaracharya-temple",
+"name":"Shankaracharya Temple",
+"at":"srinagar|kashmir",
+"m":[
+"~shankaracharya temple",
+"~shankaracharya hill"
+],
+"by":"Tauqee Zahid",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:Shankaracharya_Temple.jpg"
+},
+{
+"id":"ganga-aarti",
+"name":"Ganga aarti",
+"at":"rishikesh|haridwar|varanasi|uttarakhand|mussoorie",
+"m":[
+"ganga aarti",
+"ganga arti",
+"ganges aarti",
+"~evening aarti"
+],
+"by":"Ayushi rajput",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Haridwar_harkipauri_02.jpg"
+},
+{
+"id":"kempty-falls",
+"name":"Kempty Falls",
+"at":"mussoorie|uttarakhand",
+"m":[
+"kempty"
+],
+"by":"Sonakshi Mishra",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:The_natural_Campty_waterfalls.jpg"
+},
+{
+"id":"dragon-bridge",
+"name":"Dragon Bridge",
+"at":"da nang|vietnam",
+"m":[
+"~dragon bridge"
+],
+"by":"Bùi Thụy Đào Nguyên",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:C%E1%BA%A7u_R%E1%BB%93ng.jpg"
+},
+{
+"id":"ba-na-hills-cable-car",
+"name":"Ba Na Hills cable car",
+"at":"da nang|vietnam",
+"m":[
+"ba na hills",
+"ba na hills cable car",
+"bana hills"
+],
+"by":"vtt",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:BaNaHillsCableCar.jpg"
+},
+{
+"id":"ba-na-french-village",
+"name":"French Village, Ba Na Hills",
+"at":"da nang|ba na|vietnam",
+"m":[
+"~french village"
+],
+"by":"Raita Futo",
+"lic":"CC BY 2.0",
+"url":"https://commons.wikimedia.org/wiki/File:B%C3%A0_N%C3%A0_Hills_Western_Part_(30594994187).jpg"
+},
+{
+"id":"davis-falls",
+"name":"Davis Falls",
+"at":"pokhara|nepal",
+"m":[
+"davis falls",
+"devis fall",
+"devi falls"
+],
+"by":"RGauravB",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:DEVRIS_FALL_(6).JPG"
+},
+{
+"id":"world-peace-pagoda",
+"name":"World Peace Pagoda, Pokhara",
+"at":"pokhara|nepal",
+"m":[
+"~world peace pagoda",
+"~peace pagoda",
+"~shanti stupa"
+],
+"by":"Shalbat",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:Pagoda_Pokhara.JPG"
+},
+{
+"id":"buddha-dordenma",
+"name":"Buddha Dordenma",
+"at":"thimphu|bhutan",
+"m":[
+"dordenma",
+"~buddha point"
+],
+"by":"Franzfoto",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:Thimphu_-_Buddha_Statue_65_m_hoch,_von_S%C3%BCdkorea_gestiftet.JPG"
+},
+{
+"id":"memorial-chorten",
+"name":"Memorial Chorten, Thimphu",
+"at":"thimphu|bhutan",
+"m":[
+"memorial chorten"
+],
+"by":"Bernard Gagnon",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:National_Memorial_Chorten,_Thimphu_01.jpg"
+},
+{
+"id":"baku-boulevard",
+"name":"Baku Boulevard",
+"at":"baku|azerbaijan",
+"m":[
+"baku boulevard",
+"~boulevard"
+],
+"by":"Okinawa",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:A_view_to_Baku_and_it's_Boulevard.JPG"
+},
+{
+"id":"maiden-tower-baku",
+"name":"Maiden Tower, Baku",
+"at":"baku|azerbaijan",
+"m":[
+"~maiden tower"
+],
+"by":"Sefer azeri",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Q%C4%B1z_qalas%C4%B1_%C3%BCmumi_2016.jpg"
+},
+{
+"id":"ateshgah",
+"name":"Ateshgah Fire Temple",
+"at":"baku|azerbaijan",
+"m":[
+"ateshgah",
+"~fire temple"
+],
+"by":"Diego Delso  (1974– )  Alternative namesPoco a poco",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Templo_de_fuego,_Baku,_Azerbaiy%C3%A1n,_2016-09-27,_DD_33.jpg"
+},
+{
+"id":"panfilov-park",
+"name":"Panfilov Park",
+"at":"almaty|kazakhstan",
+"m":[
+"panfilov"
+],
+"by":"Vmenkov",
+"lic":"CC BY-SA 3.0",
+"url":"https://commons.wikimedia.org/wiki/File:E8478-Almaty-Ascension-Cathedral.jpg"
+},
+{
+"id":"kok-tobe",
+"name":"Kok Tobe",
+"at":"almaty|kazakhstan",
+"m":[
+"kok tobe"
+],
+"by":"t_y_l",
+"lic":"CC BY-SA 2.0",
+"url":"https://commons.wikimedia.org/wiki/File:Kazakhstan_P9190593_09_(40125712921).jpg"
+},
+{
+"id":"lyabi-hauz",
+"name":"Lyabi-Hauz",
+"at":"bukhara|uzbekistan",
+"m":[
+"lyabi hauz",
+"labi hovuz",
+"lyab i hauz"
+],
+"by":"Ymblanter",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Lyabi-Hovuz_and_Nadir_Divanbegi_Khanqah.jpg"
+},
+{
+"id":"gion",
+"name":"Gion",
+"at":"kyoto|japan",
+"m":[
+"~gion",
+"~geisha district"
+],
+"by":"Aleksander Dragnes",
+"lic":"CC BY 2.0",
+"url":"https://commons.wikimedia.org/wiki/File:East_Gion.jpg"
+},
+{
+"id":"petite-france-korea",
+"name":"Petite France, Gapyeong",
+"at":"seoul|gapyeong|south korea|korea|nami island",
+"m":[
+"~petite france"
+],
+"by":"陳 中昇",
+"lic":"CC BY-SA 2.0",
+"url":"https://commons.wikimedia.org/wiki/File:Petite_France_Gapyeong_2016-11-15_19_27_58_30883764212.jpg"
+},
+{
+"id":"hwaseong-fortress",
+"name":"Hwaseong Fortress, Suwon",
+"at":"suwon|seoul|korea",
+"m":[
+"hwaseong"
+],
+"by":"Richard Mortel",
+"lic":"CC BY 2.0",
+"url":"https://commons.wikimedia.org/wiki/File:Fortifications_of_Suwon,_late_18th_century_(7)_(41090587332).jpg"
+},
+{
+"id":"amman-citadel",
+"name":"Amman Citadel",
+"at":"amman|jordan",
+"m":[
+"amman citadel",
+"~citadel",
+"~temple of hercules"
+],
+"by":"Imam Khairul Annas",
+"lic":"CC BY-SA 4.0",
+"url":"https://commons.wikimedia.org/wiki/File:Temple_of_Hercules,_Amman_(2).jpg"
+},
+{
 "id":"phi-phi-islands",
 "name":"Phi Phi Islands by speedboat",
 "at":"phuket|phuket and krabi|krabi|phi phi",

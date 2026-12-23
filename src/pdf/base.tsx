@@ -24,10 +24,10 @@ export function fonts(base: string) {
   f('Hind', ['Hind-Light', 300], ['Hind-Regular', 400], ['Hind-Medium', 500], ['Hind-SemiBold', 600], ['Hind-Bold', 700])
   f('Anek', ['Anek-400', 400], ['Anek-500', 500], ['Anek-600', 600], ['Anek-700', 700], ['Anek-800', 800])
   f('Wide', ['AnekWide-700', 700]); f('Cond', ['AnekCond-600', 600]); f('Baloo', ['Baloo-600', 600], ['Baloo-800', 800])
-  f('Marcellus', ['Marcellus', 400]); f('Rozha', ['Rozha', 400]); f('Kalam', ['Kalam', 400]); f('Zilla', ['Zilla-Regular', 400], ['Zilla-SemiBold', 600], ['Zilla-Bold', 700])
+  f('Marcellus', ['Marcellus', 400]); f('Rozha', ['Rozha', 400]); f('Kalam', ['Kalam', 400]); f('Credits', ['Credits', 400]); f('Zilla', ['Zilla-Regular', 400], ['Zilla-SemiBold', 600], ['Zilla-Bold', 700])
   Font.registerHyphenationCallback((w) => [w])
 }
-export const F = (name: string) => [name, 'Hind']
+export const F = (name: string) => [name, 'Hind', 'Credits']
 
 /* ---------- data ---------- */
 const tidy = (s: string) => s.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3✓✔★☆]/gu, (c) => (/[©®™\d#*]/.test(c) ? c : '')).replace(/\s*(?:→|➔|➜|»)\s*/g, ' – ').replace(/[ \t]{2,}/g, ' ').trim()
@@ -70,7 +70,7 @@ export const Cards = ({ x, d, w, n = 3, k, r = 4, gap = 8 }: { x: X; d: DayX; w:
   const cw = (w - gap * (n - 1)) / n, h = Math.round(cw * 0.66)
   return <View style={{ flexDirection: 'row', gap, marginTop: 7 }}>{d.cards.slice(0, n).map((c) => <View key={c.ref} style={{ width: cw }}><View style={{ borderRadius: r, overflow: 'hidden', width: cw, height: h }}><Image src={x.src(c.ref, cw < 130)} style={{ width: cw, height: h, objectFit: 'cover' }} /></View><Text style={{ fontSize: 8, color: k.soft, lineHeight: 1.25, marginTop: 3 }}>{c.label}</Text></View>)}</View>
 }
-export const Credits = ({ x, k }: { x: X; k: { soft: string } }) => x.credits.length ? <Text style={{ fontSize: 6.5, lineHeight: 1.35, color: k.soft, marginTop: 12 }}>Photos, cropped to fit: {x.credits.map((c, i) => <Text key={i}>{c.url ? <Link src={c.url} style={{ color: k.soft, textDecoration: 'none' }}>{c.text}</Link> : c.text}{c.more.map((u, j) => <Text key={u}>, <Link src={u} style={{ color: k.soft, textDecoration: 'none' }}>{j + 2}</Link></Text>)}{i < x.credits.length - 1 ? '; ' : '.'}</Text>)}</Text> : null
+export const Credits = ({ x, k }: { x: X; k: { soft: string } }) => x.credits.length ? <Text style={{ fontFamily: F('Hind'), fontSize: 6.5, lineHeight: 1.35, color: k.soft, marginTop: 12 }}>Photos, cropped to fit: {x.credits.map((c, i) => <Text key={i}>{c.url ? <Link src={c.url} style={{ color: k.soft, textDecoration: 'none' }}>{c.text}</Link> : c.text}{c.more.map((u, j) => <Text key={u}>, <Link src={u} style={{ color: k.soft, textDecoration: 'none' }}>{j + 2}</Link></Text>)}{i < x.credits.length - 1 ? '; ' : '.'}</Text>)}</Text> : null
 const STAR = 'M6 0L7.7 4L12 4.3L8.7 7.1L9.8 11.4L6 9L2.2 11.4L3.3 7.1L0 4.3L4.3 4Z'
 export const Stars = ({ n, c }: { n: number; c: string }) => <View style={{ flexDirection: 'row', gap: 1.5 }}>{Array.from({ length: n }, (_, i) => <Svg key={i} width={7} height={7} viewBox="0 0 12 12"><Path d={STAR} fill={c} /></Svg>)}</View>
 export const Tick = ({ c, s = 8 }: { c: string; s?: number }) => <Svg width={s} height={s} viewBox="0 0 12 12"><Path d="M1.5 6.5L4.7 9.7L10.5 2.7" stroke={c} strokeWidth={2} fill="none" /></Svg>
