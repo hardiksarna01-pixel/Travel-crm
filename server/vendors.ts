@@ -6,7 +6,7 @@ import { costingSchema, docSchema, ratesSchema, theme } from './schemas'
 import { DEFAULT_SETTINGS, type Costing, type ItineraryDoc, type Kind, type Settings } from '../shared/types'
 import { phoneDigits, todayIST, uid } from '../shared/format'
 import { KIND_KEYS } from '../shared/kinds'
-import { areasIn, sameArea } from '../shared/places'
+import { mainArea, sameArea, searchAreas } from '../shared/places'
 import { worth } from '../shared/pricing'
 import { addOffer, quoteFromOffer } from '../shared/offerDoc'
 import { expired, inr, matchOffers, sameOffer, similarOffer, type Offer, type OfferData } from '../shared/vendor'
@@ -27,7 +27,7 @@ const vendorSchema = z.object({ name: s(120).min(1, 'Enter the vendor’s name.'
 const DATA = ['days', 'hotels', 'rates', 'inclusions', 'exclusions', 'notes', 'from', 'flight', 'min'] as const
 const sortDates = (d: In['departures']) => [...d].sort((a, b) => a.date.localeCompare(b.date))
 const toRow = (d: In): Row => ({
-  kind: d.kind, tour: d.tour, title: d.title, destination: d.destination, area: areasIn(`${d.destination}\n${d.title}`)[0]?.area || '', nights: d.nights, price: d.price, currency: d.currency, unit: d.unit, valid_from: d.valid_from, valid_to: d.valid_to,
+  kind: d.kind, tour: d.tour, title: d.title, destination: d.destination, area: mainArea(`${d.destination}\n${d.title}`), nights: d.nights, price: d.price, currency: d.currency, unit: d.unit, valid_from: d.valid_from, valid_to: d.valid_to,
   departures: sortDates(d.departures), last_departure: sortDates(d.departures).at(-1)?.date || '', data: Object.fromEntries(DATA.map((k) => [k, d[k]])), source: d.source, raw: d.raw,
 })
 const json = (r: Row): Row => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v !== null && typeof v === 'object' && !(v instanceof Date) ? JSON.stringify(v) : v]))
@@ -85,7 +85,7 @@ vendors.get('/offers', async (c) => {
   if (KIND_KEYS.includes(q.kind as never)) w.and(`o.kind = ${w.p(q.kind)}`)
   if (q.show !== 'old') { w.and('o.active AND v.active'); w.and(`(o.valid_to = '' OR o.valid_to >= ${w.p(today)})`); w.and(`(o.last_departure = '' OR o.last_departure >= ${w.p(today)})`) } else w.and(`(NOT o.active OR NOT v.active OR (o.valid_to <> '' AND o.valid_to < ${w.p(today)}) OR (o.last_departure <> '' AND o.last_departure < ${w.p(today)}))`)
   if (q.fixed) w.and(`o.last_departure <> ''`)
-  if (q.q) { const a = areasIn(q.q).map((x) => x.area), l = like(w, q.q); first = `(o.title ILIKE ${l}) DESC, `; w.and(`(o.title ILIKE ${l} OR o.destination ILIKE ${l} OR v.name ILIKE ${l} OR o.data->>'hotels' ILIKE ${l}${a.length ? ` OR o.area = ANY(${w.p(a)})` : ''})`) }
+  if (q.q) { const a = searchAreas(q.q), l = like(w, q.q); first = `(o.title ILIKE ${l}) DESC, `; w.and(`(o.title ILIKE ${l} OR o.destination ILIKE ${l} OR v.name ILIKE ${l} OR o.data->>'hotels' ILIKE ${l}${a.length ? ` OR o.area = ANY(${w.p(a)})` : ''})`) }
   const { rows } = await c.get('db').query(`SELECT ${COLS} ${FROM} ${w.sql} ORDER BY ${first}o.updated_at DESC, o.title LIMIT 101 OFFSET ${w.p(page * 100)}`, w.params)
   return c.json({ offers: rows.slice(0, 100).map((r) => hide(c, toOffer(r))), more: rows.length > 100 })
 })
@@ -102,7 +102,7 @@ async function needVendor(q: Q, vid: string) { if (!(await q.query('SELECT 1 FRO
 const past = (o: Offer, d: { price: number; currency: string }) => !o.price || (o.price === d.price && o.currency === d.currency) ? o.history || [] : [{ at: new Date(o.updated_at).toISOString().slice(0, 10), price: o.price, currency: o.currency }, ...(o.history || [])].slice(0, 12)
 
 /* ---------- bulk import ---------- */
-const near = async (q: Q, ds: { destination: string; title: string }[], vendor = '') => { const areas = [...new Set(ds.map((d) => areasIn(`${d.destination}\n${d.title}`)[0]?.area || ''))]; return (await q.query(`SELECT ${COLS} ${FROM} WHERE o.area = ANY($1) AND ($2 = '' OR o.vendor_id = $2) AND (o.active OR $2 <> '') ORDER BY o.updated_at DESC LIMIT 3000`, [areas, vendor])).rows.map(toOffer) }
+const near = async (q: Q, ds: { destination: string; title: string }[], vendor = '') => { const areas = [...new Set(ds.flatMap((d) => { const a = searchAreas(`${d.destination}\n${d.title}`); return a.length ? a : [''] }))]; return (await q.query(`SELECT ${COLS} ${FROM} WHERE o.area = ANY($1) AND ($2 = '' OR o.vendor_id = $2) AND (o.active OR $2 <> '') ORDER BY o.updated_at DESC LIMIT 3000`, [areas, vendor])).rows.map(toOffer) }
 /** Tells, before anything is saved, what we already hold from this vendor and what others charge for the same thing. */
 vendors.post('/check', async (c) => {
   need(c, 'vendors.edit'); const d = await body(c, z.object({ items: z.array(offerSchema.extend({ vendor_id: s(40) })).max(100) })), db = c.get('db'), all = await near(db, d.items), fx = (await settings(db)).fx || {}
@@ -152,7 +152,7 @@ vendors.delete('/imports/:id', async (c) => {
 vendors.get('/suggest', async (c) => {
   need(c, 'itineraries.create'); const q = c.req.query(), me = c.get('me'), db = c.get('db'), kind = (KIND_KEYS.includes(q.kind as never) ? q.kind : 'package') as Kind, dest = (q.destination || '').slice(0, 200), nights = +(q.nights || 0) || null
   if (!dest.trim()) return c.json({ offers: [], ours: [] })
-  const areas = areasIn(dest).map((a) => a.area), set = await settings(db), fx = set.fx || {}
+  const areas = searchAreas(dest), set = await settings(db), fx = set.fx || {}
   const rows = can(me, 'vendors.view') ? (await db.query(`SELECT ${COLS} ${FROM} WHERE o.active AND v.active AND (o.area = ANY($1) OR ($2 AND (o.destination ILIKE $3 OR o.title ILIKE $3))) ORDER BY o.updated_at DESC LIMIT 1000`, [areas, !areas.length, `%${dest.trim().replace(/[\\%_]/g, '\\$&')}%`])).rows.map(toOffer) : []
   const found = matchOffers({ kind, destination: dest, nights, date: /^\d{4}-\d\d-\d\d$/.test(q.date || '') ? q.date : '', pax: +(q.pax || 2) || 2, budget: +(q.budget || 0) || null }, rows, fx).filter((m) => m.score > 0 || m.offer.kind === kind), seen = can(me, 'costing.view')
   const w = new Where(); if (!me.all_brands) w.and(`i.brand_id = ANY(${w.p(me.brand_ids)})`); if (!can(me, 'itineraries.view_all')) { const p = w.p(me.id); w.and(`(i.is_template OR i.owner_id = ${p} OR l.owner_id = ${p})`) } if (q.not) w.and(`i.id <> ${w.p(q.not)}`); w.and(`COALESCE(i.doc->>'kind', 'package') = ${w.p(kind)}`); w.and(`i.destination <> ''`)

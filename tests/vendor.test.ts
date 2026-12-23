@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { blankOffer, datesIn, duration, matchOffers, priceIn, readOffer, readSheet, readText, sameOffer, similarOffer, splitOffers, type Offer } from '../shared/vendor'
-import { areaOf, sameArea } from '../shared/places'
+import { areaOf, mainArea, sameArea, searchAreas } from '../shared/places'
 
 const T = '2026-12-23'
 const BALI = `🌴✨ *BALI FIXED DEPARTURE 2027* ✨🌴
@@ -81,6 +81,10 @@ describe('reading vendor messages', () => {
     expect(datesIn('12, 19 & 26 Jan 2027', T)).toEqual(['2027-01-12', '2027-01-19', '2027-01-26']); expect(datesIn('28 Dec, 4 Jan, 11th Jan', T)).toEqual(['2026-12-28', '2027-01-04', '2027-01-11']); expect(datesIn('Mar: 5, 12 Apr: 2, 9', T)).toEqual(['2027-03-05', '2027-03-12', '2027-04-02', '2027-04-09'])
   })
   it('knows places, not departure cities', () => { expect(areaOf('Ex Mumbai, Goa 3N')?.area).toBe('Goa'); expect(sameArea('Munnar and Alleppey', 'Kerala')).toBe(true); expect(sameArea('Bali', 'Dubai')).toBe(false); expect(areaOf('a female tour leader')).toBeUndefined() })
+  it('keeps European countries apart but lets a Europe tour match them', () => {
+    expect(sameArea('Italy', 'Barcelona and Madrid')).toBe(false); expect(sameArea('Rome', 'Venice')).toBe(true); expect(sameArea('Europe', 'Greece')).toBe(true)
+    expect(sameArea('Switzerland', 'Europe Paris and Swiss')).toBe(true); expect(sameArea('Greece', 'Europe Paris and Swiss')).toBe(false); expect(mainArea('Paris and Swiss 6N')).toBe('Europe'); expect(mainArea('Best of Italy, Rome and Venice')).toBe('Italy'); expect(searchAreas('Rome')).toContain('Europe'); expect(searchAreas('Goa')).toEqual(['Goa'])
+  })
   it('splits nothing that belongs together', () => { expect(splitOffers(BALI).length).toBe(1); expect(splitOffers('Goa 3N/4D\n\nEnjoy 3 nights 4 days in Goa\nRs 9,999/-').length).toBe(1) })
 })
 describe('reading rate sheets', () => {

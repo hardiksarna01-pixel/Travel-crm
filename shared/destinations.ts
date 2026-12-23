@@ -344,3 +344,11 @@ export function buildFromDestination(key: string, nights: number, brand: Partial
     inclusions: [...BASE_INC, ...(t.inc || []).filter((x) => !short || !/houseboat|paris/i.test(x) || has.flat(2).join(' ').toLowerCase().includes(/houseboat/i.test(x) ? 'houseboat' : 'paris'))], exclusions: [...BASE_EXC, ...(t.exc || [])], notes: [...(t.notes || [])],
   }
 }
+
+const REGION_KEYS: Record<string, string[]> = {
+  Asia: ['bali', 'thailand', 'phuket-krabi', 'singapore', 'malaysia', 'maldives', 'vietnam', 'cambodia', 'philippines', 'sri-lanka', 'nepal', 'bhutan', 'japan', 'south-korea', 'hong-kong', 'china', 'azerbaijan', 'georgia', 'kazakhstan', 'uzbekistan'],
+  'Middle East and Africa': ['dubai', 'oman', 'qatar', 'jordan', 'egypt', 'kenya', 'tanzania', 'south-africa', 'mauritius', 'seychelles'],
+  'Americas and Pacific': ['usa-east', 'usa-west', 'canada', 'australia', 'new-zealand'],
+}
+export const REGIONS = ['India', 'Asia', 'Middle East and Africa', 'Europe', 'Americas and Pacific']
+export const regionOf = (d: Destination) => !d.international ? 'India' : Object.keys(REGION_KEYS).find((r) => REGION_KEYS[r].includes(d.key)) || 'Europe'

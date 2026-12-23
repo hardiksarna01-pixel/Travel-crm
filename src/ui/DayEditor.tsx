@@ -5,7 +5,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { coverRef, dayPics, pickFor } from '../../shared/photos'
 import { ChevronDown, Copy, GripVertical, ImagePlus, Images, Plus, Trash2 } from 'lucide-react'
 import type { Day, ItineraryDoc } from '../../shared/types'
-import { DESTINATIONS, newDay } from '../../shared/destinations'
+import { DESTINATIONS, findDestination, newDay } from '../../shared/destinations'
 import { addDays, fmtDate, uid } from '../../shared/format'
 import { daySceneFor } from '../art/match'
 import { Area, Btn, Cover, In, LineList } from './kit'
@@ -45,7 +45,7 @@ function FillPhotos({ doc, set }: { doc: ItineraryDoc; set: (p: Partial<Itinerar
 export function DayEditor({ doc, set }: { doc: ItineraryDoc; set: (p: Partial<ItineraryDoc> | ((d: ItineraryDoc) => Partial<ItineraryDoc>)) => void }) {
   const [open, setOpen] = useState(doc.days[0]?.id || ''), sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }))
   const put = (days: Day[]) => set({ days, nights: Math.max(0, days.length - 1) }), end = (e: DragEndEvent) => { if (e.over && e.active.id !== e.over.id) put(arrayMove(doc.days, doc.days.findIndex((d) => d.id === e.active.id), doc.days.findIndex((d) => d.id === e.over!.id))) }
-  const insert = (d: Day) => { put([...doc.days.slice(0, -1), d, ...doc.days.slice(-1)]); setOpen(d.id) }, dest = DESTINATIONS.find((x) => x.name === doc.destination) || DESTINATIONS.find((x) => doc.destination && doc.destination.toLowerCase().includes(x.name.toLowerCase()))
+  const insert = (d: Day) => { put([...doc.days.slice(0, -1), d, ...doc.days.slice(-1)]); setOpen(d.id) }, dest = DESTINATIONS.find((x) => x.name === doc.destination) || findDestination(doc.destination)
   return (
     <div><FillPhotos doc={doc} set={set} /><DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}><SortableContext items={doc.days.map((d) => d.id)} strategy={verticalListSortingStrategy}><ul className="grid gap-2.5">{doc.days.map((d, i) => <DayCard key={d.id} d={d} i={i} doc={doc} open={open === d.id} credit={(p) => { if (p.credit) set((v) => ({ credits: { ...v.credits, [p.ref]: p.credit! } })) }} onOpen={() => setOpen(open === d.id ? '' : d.id)} set={(p) => set((v) => ({ days: v.days.map((x) => (x.id === d.id ? { ...x, ...p } : x)) }))} onCopy={() => { const n = { ...structuredClone(d), id: uid() }; put([...doc.days.slice(0, i + 1), n, ...doc.days.slice(i + 1)]); setOpen(n.id) }} onDel={() => put(doc.days.filter((x) => x.id !== d.id))} />)}</ul></SortableContext></DndContext>
       <div className="flex flex-wrap gap-2 mt-3"><Btn icon={<Plus size={17} />} onClick={() => insert(newDay({ city: doc.days.at(-2)?.city || '', stay: doc.days.at(-2)?.stay || '', meals: { b: true, l: false, d: false } }))}>Add a day</Btn>

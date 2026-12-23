@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router'
 import { ClipboardPaste, Sparkles, TriangleAlert } from 'lucide-react'
 import { SOURCES, STAGE_LABEL, type Kind, type Lead } from '../../shared/types'
 import { currencyForPhone, currencyIn } from '../../shared/currency'
-import { DESTINATIONS } from '../../shared/destinations'
+import { DESTINATIONS, findDestination } from '../../shared/destinations'
+import { areasIn } from '../../shared/places'
 import { KIND_KEYS, KINDS, serviceFrom } from '../../shared/kinds'
 import { api, qs } from '../lib/api'
 import { oops, toast, useApp, useDebounced } from '../lib/app'
@@ -17,7 +18,7 @@ export function readMessage(t: string): Partial<Lead> {
   const phone = t.match(/\+(?!91)\d[\d\s()-]{7,16}\d/)?.[0] || t.match(/(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}\b/)?.[0]; if (phone) o.phone = phone.trim()
   const email = t.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0]; if (email) o.email = email
   const name = t.match(/(?:name\s*[:\-]\s*|my name is\s+|this is\s+|mera naam\s+|i am\s+|i'm\s+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})/i)?.[1]; if (name) o.name = name.replace(/\s+(hai|and|from|looking|want|we)\b.*$/i, '').trim()
-  const low = t.toLowerCase(), d = DESTINATIONS.find((x) => low.includes(x.name.toLowerCase()) || x.aka?.some((a) => new RegExp(`\\b${a}\\b`).test(low))); if (d) o.destination = d.name
+  const low = t.toLowerCase(), words = low.replace(/[^a-z\n]+/g, ' '), places = areasIn(t), place = places.find((x) => !/\b(from|ex|live in|living in|based in|settled in|staying in) $/.test(words.slice(Math.max(0, x.at - 14), x.at))) || places[0], d = place ? findDestination(place.word) || findDestination(place.area) : findDestination(low); if (d) o.destination = d.name; else if (place) o.destination = place.area
   o.service = serviceFrom(low)
   const n = low.match(/(\d{1,2})\s*(?:nights?|raat|n\b)/), dd = low.match(/(\d{1,2})\s*(?:days?|din)\b/); if (n) o.nights = +n[1]; else if (dd) o.nights = Math.max(1, +dd[1] - 1)
   const a = low.match(/(\d{1,2})\s*(?:adults?|people|persons?|pax|log|members?)/); if (a) o.adults = +a[1]; else if (/\b(honeymoon|couple|wife|husband)\b/.test(low)) o.adults = 2

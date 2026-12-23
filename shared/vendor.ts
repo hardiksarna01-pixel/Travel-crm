@@ -1,7 +1,7 @@
 import { readDate, readMoney, iso, MONTH, monthNo } from './dates'
 import { fmtDate, money, phoneDigits, plural, todayIST, uid } from './format'
 import { serviceFrom } from './kinds'
-import { areaOf, sameArea, titleCase } from './places'
+import { areaOf, mainArea, sameArea, titleCase } from './places'
 import type { ID, Kind } from './types'
 
 export type Unit = 'person' | 'night' | 'vehicle' | 'total'
@@ -133,7 +133,7 @@ export function readOffer(text: string, today = todayIST()): Draft {
   const t = clean(title || rawLines.map(clean).find((l) => l.length > 3) || ''); let name = t; const pr = priceIn(name); if (pr) name = name.slice(0, pr.at)
   for (const r of DUR) name = name.replace(r, ' ')
   name = name.replace(/\b(20[2-9]\d)\b|\(\s*\)|\bex[\s-]+[a-z]+\b/gi, ' ').replace(/[|:/@,–—-]+\s*$/, '').replace(/^[\s|:/,–—-]+/, '').replace(/\s+/g, ' ').trim()
-  const area = areaOf(name) || areaOf(rawLines.map(clean).slice(0, 12).join('\n')) || areaOf(flat); o.destination = area ? area.area : ''
+  const area = areaOf(name) || areaOf(rawLines.map(clean).slice(0, 12).join('\n')) || areaOf(flat); o.destination = areaOf(name) ? mainArea(name) : area ? area.area : ''
   o.title = titleCase(name.length > 2 ? name : `${o.destination || 'Package'}`).slice(0, 120)
   if (o.nights === null && o.days.length > 1) o.nights = o.days.length - 1
   if (o.nights === null && o.hotels.some((x) => x.nights)) o.nights = o.hotels.reduce((s, x) => s + x.nights, 0)
