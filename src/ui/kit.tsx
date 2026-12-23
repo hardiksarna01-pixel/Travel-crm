@@ -85,8 +85,8 @@ export const Cover = ({ k, media, className = '' }: { k: SceneKey; media?: strin
 /** Luggage tag in the website's own colours: the quickest way to tell 20 sites apart. */
 export function Tag({ b, full, sm }: { b?: Brand; full?: boolean; sm?: boolean }) {
   if (!b) return null
-  const initials = b.name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-  const t = <span title={b.name} className="inline-flex items-center gap-1 pl-1.5 pr-2 font-head font-[700] text-white shrink-0" style={{ minWidth: sm ? 34 : 39, background: b.color, height: sm ? 18 : 22, fontSize: sm ? 11 : 12, clipPath: 'polygon(7px 0,100% 0,100% 100%,7px 100%,0 70%,0 30%)' }}><span className="w-[5px] h-[5px] rounded-full bg-white/90" />{initials}</span>
+  const initials = b.name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase(), code = initials.length > 1 ? initials : (b.quote_prefix || initials).slice(0, 3)
+  const t = <span title={b.name} className="inline-flex items-center gap-1 pl-1.5 pr-2 font-head font-[700] text-white shrink-0" style={{ minWidth: sm ? 34 : 39, background: b.color, height: sm ? 18 : 22, fontSize: sm ? 11 : 12, clipPath: 'polygon(7px 0,100% 0,100% 100%,7px 100%,0 70%,0 30%)' }}><span className="w-[5px] h-[5px] rounded-full bg-white/90" />{code}</span>
   return full ? <span className="inline-flex items-center gap-2 min-w-0">{t}<span className="truncate">{b.name}</span></span> : t
 }
 const TONES = ['#F9D9E4', '#FFE4B8', '#CFEAE5', '#DDEBCB', '#E5DBF0', '#FBD8C6']
@@ -98,7 +98,8 @@ const STAGE_STYLE: Record<string, string> = { new: 'bg-gold-t text-gold2', conta
 export const StageChip = ({ s, label }: { s: string; label: string }) => <span className={`chip ${STAGE_STYLE[s] || STAGE_STYLE.lost}`}>{label}</span>
 export const STAGE_DOT: Record<string, string> = { new: '#F2A21B', contacted: '#4C7FB5', quoted: '#8B62BD', negotiation: '#0B7A75', won: '#2B8A50', lost: '#A3938A' }
 export const Heat = ({ p }: { p: string }) => <span className={`chip ${p === 'hot' ? 'bg-chili-t text-chili' : p === 'warm' ? 'bg-gold-t text-gold2' : 'bg-[#eef2f5] text-[#4a6075]'}`}>{p[0].toUpperCase() + p.slice(1)}</span>
-export const Stars = ({ n }: { n: number }) => n ? <span className="inline-flex text-gold" role="img" aria-label={`${n} star`}>{Array.from({ length: n }, (_, i) => <Star key={i} size={13} fill="currentColor" strokeWidth={0} />)}</span> : null
+/** Hotel stars, or a guest's rating when `of` is given: the missing ones are drawn pale. */
+export const Stars = ({ n, of = n }: { n: number; of?: number }) => n ? <span className="inline-flex text-gold shrink-0" role="img" aria-label={of > n ? `${n} of ${of} stars` : `${n} star`}>{Array.from({ length: of }, (_, i) => <Star key={i} size={13} fill="currentColor" strokeWidth={0} className={i < n ? '' : 'text-[#ead9c8]'} />)}</span> : null
 
 export function Empty({ art = 'voyage', title, text, action }: { art?: SceneKey; title: string; text: string; action?: ReactNode }) {
   return <div className="card overflow-hidden max-w-lg mx-auto text-center my-6"><Art k={art} className="w-full h-40" /><div className="p-6"><h3 className="text-[18px]">{title}</h3><p className="text-ink2 mt-1 mb-4 text-pretty">{text}</p>{action}</div></div>

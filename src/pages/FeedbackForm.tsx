@@ -37,7 +37,7 @@ export default function FeedbackPage() {
   return (
     <div className="min-h-dvh text-[16px]" style={{ background: mix(b.color, '#fffaf4', 0.94) }}>
       <Art k={b.scene} className="w-full h-44 sm:h-56" />
-      <main className="max-w-xl mx-auto px-4 -mt-16 pb-14"><div className="bg-white rounded-2xl shadow-pop p-5 sm:p-8">
+      <main className="relative z-10 max-w-xl mx-auto px-4 -mt-16 pb-14"><div className="bg-white rounded-2xl shadow-pop p-5 sm:p-8">
         {b.logo_id ? <img src={mediaUrl(b.logo_id)} alt={b.name} className="h-10 max-w-52 object-contain mb-4" /> : <b className="head block text-[19px] mb-4" style={{ color: c }}>{b.name}</b>}
         {fin ? <div role="status"><CircleCheckBig size={38} style={{ color: c }} /><h1 className="mt-3 !text-[28px]">{f.thanks || 'Thank you.'}</h1>
           {f.review && b.review_url && <div className="mt-6 border-t border-line pt-5"><p className="mb-3">Would you share it on Google too? It helps other families choose.</p><a className="btn text-white" style={{ background: c }} href={b.review_url} target="_blank" rel="noreferrer">Write a Google review<ExternalLink size={16} /></a></div>}</div>
