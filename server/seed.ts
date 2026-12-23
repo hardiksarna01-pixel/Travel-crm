@@ -6,7 +6,9 @@ import { buildFromDestination, findDestination } from '../shared/destinations'
 import { DEFAULT_FORMS, readAnswers } from '../shared/feedback'
 import { invoiceSum, newInvoice } from '../shared/invoice'
 import { quoteTotal } from '../shared/pricing'
-import { addDays, phoneDigits, todayIST, uid } from '../shared/format'
+import { offerRow, offerSchema } from './vendors'
+import { readOffer } from '../shared/vendor'
+import { addDays, fmtDate, phoneDigits, todayIST, uid } from '../shared/format'
 import { newQuote } from '../shared/services'
 import type { ItineraryDoc, Kind } from '../shared/types'
 
@@ -99,7 +101,7 @@ export async function loadSample(q: Q, adminId: string) {
       }
     }
   }
-  await sampleQuotes(q, brands, settings, adminId)
+  await sampleQuotes(q, brands, settings, adminId); await sampleVendors(q, adminId)
   const f = DEFAULT_FORMS[0], best = ['Our driver knew every good dhaba on the way.', 'The room had the view we were promised.', 'Everything was on time. My parents were very comfortable.', 'The kids still talk about it.'], better = ['Breakfast could start earlier.', 'One hotel was far from the market.', 'Nothing really.', '']
   for (const [i, b] of done.entries()) {
     const inv = newInvoice(b, b.brand, settings, 'tax', b.doc), t = invoiceSum(inv), n = i % 5 === 3 ? 3 : i % 3 === 1 ? 4 : 5, at = new Date(Math.min(now, +new Date(b.end_date) + 2 * DAY)), near = (k: number) => Math.max(1, Math.min(5, n + (((i + k) % 3) - 1)))
@@ -126,8 +128,24 @@ async function sampleQuotes(q: Q, brands: any[], settings: Settings, owner: stri
 
   const tour = buildFromDestination('kashmir', 5, b, settings); Object.assign(tour, { tour: 'group', title: 'Kashmir group tour', start_date: '', group: { code: 'KAS-GROUP', min: 12, leader: 'Riya (sample)', pickup: 'Srinagar airport arrivals', departures: [40, 54, 68].map((n, i) => ({ id: uid(), date: day(n), seats: 24, price: i === 2 ? 27500 : 0 })), rates: [{ id: uid(), label: 'Triple sharing', amount: 23400 }, { id: uid(), label: 'Single room', amount: 33900 }, { id: uid(), label: 'Child without bed', amount: 15800 }] } }); tour.options[0].adult = 24900; await quote(null, b, '', tour, 'signature')
 }
+/** Made-up vendors, written the way real ones message, and read by the same code that reads a pasted message. */
+async function sampleVendors(q: Q, user_id: string) {
+  const day = (n: number) => fmtDate(addDays(todayIST(), n))
+  const list: [string, string, string, string[]][] = [
+    ['Marina Desert Tours (sample)', 'Dubai', '+91 90000 30001', [`Dubai land package\n5 Nights / 6 Days\nRs 38,500 per person on twin sharing\nTriple sharing 36,200/-\nChild with bed 29,900/-\nValid till ${day(75)}\nInclusions\n4 star hotel in Al Barsha with breakfast\nAirport transfers\nDesert safari with BBQ dinner\nDhow cruise dinner at Dubai Marina\nHalf day city tour\nBurj Khalifa level 124 ticket\nExclusions\nUAE visa\nTourism dirham, paid at the hotel`, `Dubai visa, 30 days single entry\nRs 6,400 per person\nProcessing 3 to 4 working days\nValid till ${day(75)}`, `Desert safari in a shared 4x4, Dubai\nRs 1,950 per person`]],
+    ['Blue Lagoon Holidays (sample)', 'Delhi', '+91 90000 30002', [`Bali group departure ex Delhi\n6 Nights / 7 Days\nRs 61,500 per person twin sharing\nTriple sharing 59,800/-\nChild without bed 47,500/-\nDeparture dates\n${day(34)} - 14 seats left\n${day(48)} - 20 seats\n${day(62)} - 20 seats\n4N Kuta, 2N Ubud\nMinimum 15 pax\nInclusions\nReturn economy flights from Delhi with 20 kg baggage\n3 star hotels with breakfast\nNusa Penida day trip with lunch\nUluwatu temple and Kecak dance\nExclusions\nVisa on arrival\nLunches and dinners not listed`, `Vietnam group departure ex Delhi\n7 Nights / 8 Days\nRs 72,900 per person twin sharing\nDeparture dates\n${day(41)} - 18 seats\n${day(69)} - 18 seats\n3N Hanoi, 1N Halong, 3N Da Nang\nInclusions\nReturn economy flights from Delhi\nHotels with breakfast\nOvernight Halong Bay cruise\nBa Na Hills day trip`]],
+    ['Dal View DMC (sample)', 'Srinagar', '+91 90000 30003', [`Kashmir family package\n5 Nights / 6 Days\nRs 17,800 per person\n4 star hotels 23,400/-\nChild with bed 11,900/-\nValid till ${day(90)}\n3N Srinagar, 2N Pahalgam\nInclusions\n3 star hotels with breakfast and dinner\nPrivate cab for the whole trip\nOne hour shikara ride\nItinerary\nDay 1: Arrival in Srinagar (D)\nAirport pick-up, check in and an evening shikara ride on Dal Lake.\nDay 2: Gulmarg day trip (B, D)\nDrive to Gulmarg. Gondola tickets are booked separately.\nDay 3: Srinagar to Pahalgam (B, D)\nStop at the Pampore saffron fields and the Awantipora ruins on the way.\nDay 4: Pahalgam valleys (B, D)\nBetaab Valley, Aru Valley and Chandanwari in a local cab.\nDay 5: Mughal gardens (B, D)\nBack to Srinagar for Nishat Bagh and Shalimar Bagh.\nDay 6: Departure (B)\nTransfer to Srinagar airport.`, `Houseboat on Dal Lake, Srinagar\nDeluxe room Rs 4,200 per room per night with breakfast and dinner\nValid till ${day(90)}`]],
+    ['Ramganga Camps (sample)', 'Ramnagar', '+91 90000 30004', [`Corbett weekend package\n2 Nights / 3 Days\nRs 9,800 per person\nValid till ${day(120)}\nInclusions\nRiverside resort with all meals\nOne jeep safari in Bijrani or Jhirna zone\nBonfire on one evening`, `Corbett jeep safari, up to 6 guests\nRs 6,800 per jeep\nValid till ${day(120)}`, `Innova Crysta cab Delhi to Corbett\nRs 9,500 per cab one way`]],
+    ['Himalaya Wheels (sample)', 'Chandigarh', '+91 90000 30005', [`Manali and Shimla by private cab\n5 Nights / 6 Days\nRs 13,900 per person\nValid till ${day(-12)}\n2N Shimla, 3N Manali\nInclusions\n3 star hotels with breakfast and dinner\nPrivate sedan from Chandigarh`]],
+  ]
+  for (const [i, [name, city, phone, texts]] of list.entries()) {
+    const id = uid(); await insert(q, 'vendors', { id, name, contact: ['Imran', 'Sonal', 'Bilal', 'Mahesh', 'Gurpreet'][i], phone, phone_norm: phoneDigits(phone), email: `sales${i + 1}@sample.invalid`, city, is_sample: true })
+    for (const t of texts) { const at = new Date(Date.now() - (i * 4 + 1) * 864e5); await insert(q, 'offers', { ...offerRow(offerSchema.parse({ ...readOffer(t), source: 'Sample message' })), id: uid(), vendor_id: id, user_id, is_sample: true, created_at: at, updated_at: at }) }
+  }
+}
 export async function clearSample(q: Q) {
   await q.query('DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE is_sample)')
   for (const t of ['invoices', 'feedback', 'bookings', 'itineraries', 'leads', 'campaigns']) await q.query(`DELETE FROM ${t} WHERE is_sample`)
+  await q.query('DELETE FROM offers WHERE is_sample'); await q.query('DELETE FROM vendors v WHERE is_sample AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.vendor_id = v.id)')
   await q.query('DELETE FROM users WHERE is_sample')
 }

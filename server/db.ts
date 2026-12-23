@@ -71,6 +71,13 @@ const MIGRATIONS: string[] = [
   CREATE INDEX feedback_booking ON feedback(booking_id); CREATE INDEX feedback_time ON feedback(created_at DESC);
   CREATE TABLE campaigns (id text PRIMARY KEY, brand_id text NOT NULL REFERENCES brands(id), name text NOT NULL, utm_campaign text NOT NULL, platform text NOT NULL DEFAULT 'Google Ads', spend double precision NOT NULL DEFAULT 0, start_date text, end_date text, active boolean NOT NULL DEFAULT true, is_sample boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
   CREATE TABLE media (id text PRIMARY KEY, name text NOT NULL DEFAULT '', mime text NOT NULL, bytes bytea NOT NULL, kind text NOT NULL DEFAULT 'photo', credit text NOT NULL DEFAULT '', source text NOT NULL DEFAULT '', user_id text, created_at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE vendors (id text PRIMARY KEY, name text NOT NULL, contact text NOT NULL DEFAULT '', phone text NOT NULL DEFAULT '', phone_norm text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '', city text NOT NULL DEFAULT '', notes text NOT NULL DEFAULT '',
+    active boolean NOT NULL DEFAULT true, import_id text, is_sample boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+  CREATE TABLE offers (id text PRIMARY KEY, vendor_id text NOT NULL REFERENCES vendors(id) ON DELETE CASCADE, kind text NOT NULL, tour text NOT NULL DEFAULT 'private', title text NOT NULL, destination text NOT NULL DEFAULT '', area text NOT NULL DEFAULT '', nights int,
+    price double precision NOT NULL DEFAULT 0, currency text NOT NULL DEFAULT 'INR', unit text NOT NULL DEFAULT 'person', valid_from text NOT NULL DEFAULT '', valid_to text NOT NULL DEFAULT '', last_departure text NOT NULL DEFAULT '', departures jsonb NOT NULL DEFAULT '[]', data jsonb NOT NULL DEFAULT '{}',
+    source text NOT NULL DEFAULT '', raw text NOT NULL DEFAULT '', history jsonb NOT NULL DEFAULT '[]', before jsonb, import_id text, user_id text REFERENCES users(id) ON DELETE SET NULL, active boolean NOT NULL DEFAULT true, is_sample boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now());
+  CREATE INDEX offers_area ON offers(area, kind) WHERE active; CREATE INDEX offers_vendor ON offers(vendor_id); CREATE INDEX offers_time ON offers(updated_at DESC); CREATE INDEX offers_import ON offers(import_id) WHERE import_id IS NOT NULL;
   CREATE TABLE settings (id int PRIMARY KEY DEFAULT 1, data jsonb NOT NULL);
   CREATE TABLE audit (id text PRIMARY KEY, user_id text, user_name text NOT NULL DEFAULT '', action text NOT NULL, detail text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
   CREATE INDEX audit_time ON audit(created_at DESC);

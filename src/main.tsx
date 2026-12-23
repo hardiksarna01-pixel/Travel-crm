@@ -10,7 +10,7 @@ import { ErrorCard, Skel } from './ui/kit'
 import { Login, NewPassword, Setup } from './pages/Auth'
 import { Shell } from './Shell'
 
-const Home = lazy(() => import('./pages/Home')), Leads = lazy(() => import('./pages/Leads')), LeadPage = lazy(() => import('./pages/LeadPage')), ImportLeads = lazy(() => import('./pages/ImportLeads')), FollowUps = lazy(() => import('./pages/FollowUps'))
+const Home = lazy(() => import('./pages/Home')), Leads = lazy(() => import('./pages/Leads')), LeadPage = lazy(() => import('./pages/LeadPage')), ImportLeads = lazy(() => import('./pages/ImportLeads')), FollowUps = lazy(() => import('./pages/FollowUps')), Vendors = lazy(() => import('./pages/Vendors')), ImportOffers = lazy(() => import('./pages/ImportOffers'))
 const Itineraries = lazy(() => import('./pages/Itineraries')), Editor = lazy(() => import('./pages/Editor')), Bookings = lazy(() => import('./pages/Bookings')), BookingPage = lazy(() => import('./pages/BookingPage'))
 const Campaigns = lazy(() => import('./pages/Campaigns')), Admin = lazy(() => import('./pages/Admin')), Trip = lazy(() => import('./pages/Trip')), Combine = lazy(() => import('./pages/Combine'))
 const Invoices = lazy(() => import('./pages/Invoices')), InvoiceView = lazy(() => import('./pages/InvoiceView')), Feedback = lazy(() => import('./pages/Feedback')), FeedbackPage = lazy(() => import('./pages/FeedbackForm'))
@@ -36,7 +36,7 @@ function Staff() {
         <Suspense fallback={<Wait />}>
           <Routes>
             <Route path="/" element={<Home />} /><Route path="/leads" element={<Leads />} /><Route path="/leads/import" element={<ImportLeads />} /><Route path="/leads/:id" element={<LeadPage />} /><Route path="/followups" element={<FollowUps />} />
-            <Route path="/itineraries" element={<Itineraries />} /><Route path="/itineraries/combine" element={<Combine />} /><Route path="/itineraries/:id" element={<Editor />} /><Route path="/bookings" element={<Bookings />} /><Route path="/bookings/:id" element={<BookingPage />} />
+            <Route path="/vendors" element={<Vendors />} /><Route path="/vendors/import" element={<ImportOffers />} /><Route path="/itineraries" element={<Itineraries />} /><Route path="/itineraries/combine" element={<Combine />} /><Route path="/itineraries/:id" element={<Editor />} /><Route path="/bookings" element={<Bookings />} /><Route path="/bookings/:id" element={<BookingPage />} />
             <Route path="/invoices" element={<Invoices />} /><Route path="/feedback" element={<Feedback />} /><Route path="/campaigns" element={<Campaigns />} /><Route path="/admin/:tab?" element={<Admin />} /><Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

@@ -11,7 +11,8 @@ import { bookings, itineraries, media, publicTrip } from './trips'
 import { admin, campaigns, dashboard } from './admin'
 import { feedback, invoices, mail, publicFeedback, publicInvoice, templates } from './office'
 import { mailFrom } from './mail'
-import { aiReady, draftTrip, parseLead } from './ai'
+import { vendors } from './vendors'
+import { aiReady, draftTrip, parseLead, readOffers } from './ai'
 import { password } from './schemas'
 import { seedBase } from './seed'
 import { ALL_PERMISSIONS, DEFAULT_SETTINGS, type Me } from '../shared/types'
@@ -30,6 +31,17 @@ async function whoami(c: C): Promise<Me | null> {
   const r = (await c.get('db').query(`SELECT u.id,u.name,u.email,u.phone,u.role,u.all_brands,u.brand_ids,u.active,u.must_change,u.monthly_target,u.last_login,u.created_at, r.permissions
     FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN roles r ON r.key = u.role WHERE s.token_hash = $1 AND s.expires_at > now() AND u.active`, [sha(t)])).rows[0]
   return r ? ({ ...r, permissions: r.role === 'admin' ? ALL_PERMISSIONS : r.permissions || [] } as Me) : null
+}
+
+/** Runs something that takes a while. Blank lines keep the connection open, and the last line is the result. */
+function slow(work: () => Promise<unknown>, sorry: string) {
+  const enc = new TextEncoder()
+  return new Response(new ReadableStream({
+    async start(ctl) {
+      const beat = setInterval(() => ctl.enqueue(enc.encode('\n')), 4000); ctl.enqueue(enc.encode('\n'))
+      try { ctl.enqueue(enc.encode(JSON.stringify(await work()))) } catch (e) { console.error(e); ctl.enqueue(enc.encode(JSON.stringify({ error: sorry }))) } finally { clearInterval(beat); ctl.close() }
+    },
+  }), { headers: { 'content-type': 'application/x-ndjson' } })
 }
 
 export function createApp(connect: () => Promise<Db>) {
@@ -138,7 +150,7 @@ export function createApp(connect: () => Promise<Db>) {
       db.query('SELECT * FROM roles ORDER BY system DESC, name'), db.query('SELECT data FROM settings'), db.query('SELECT 1 FROM leads WHERE is_sample LIMIT 1'),
     ])
     const adm = can(me, 'admin.brands')
-    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data }, ai: aiReady(), mail: Object.fromEntries(brands.rows.filter((b) => me.all_brands || adm || me.brand_ids.includes(b.id)).map((b) => [b.id, mailFrom(b.slug)]).filter(([, f]) => f)), sample: !!sample.rows[0] })
+    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data, ...(can(me, 'costing.view') ? {} : { markup: undefined }) }, ai: aiReady(), mail: Object.fromEntries(brands.rows.filter((b) => me.all_brands || adm || me.brand_ids.includes(b.id)).map((b) => [b.id, mailFrom(b.slug)]).filter(([, f]) => f)), sample: !!sample.rows[0] })
   })
   app.get('/pulse', async (c) => {
     const me = c.get('me'), db = c.get('db'), since = new Date(c.req.query('since') || Date.now()), w = scope(new Where(), me, 'l', 'leads.view_all')
@@ -149,22 +161,18 @@ export function createApp(connect: () => Promise<Db>) {
     ])
     return c.json({ now: new Date().toISOString(), events: ev.rows, overdue: due.rows[0].n })
   })
-  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/templates', templates)
+  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/vendors', vendors); app.route('/templates', templates)
 
   const aiGuard = async (c: C) => { if (!aiReady()) fail(503, 'AI drafting is not switched on. An admin can add the key in Netlify.'); if (!(await allow(c.get('db'), `ai:${c.get('me').id}`, 40, 60))) fail(429, 'You have used AI drafting a lot this hour. Please try again later.') }
   app.post('/ai/itinerary', async (c) => {
     need(c, 'itineraries.create'); await aiGuard(c)
     const d = await body(c, z.object({ brief: z.string().trim().min(10, 'Add a little more detail to the brief.').max(6000) }))
-    // Blank lines keep the connection open while the draft is written; the last line is the result.
-    const enc = new TextEncoder()
-    return new Response(new ReadableStream({
-      async start(ctl) {
-        const beat = setInterval(() => ctl.enqueue(enc.encode('\n')), 4000); ctl.enqueue(enc.encode('\n'))
-        try { ctl.enqueue(enc.encode(JSON.stringify({ trip: await draftTrip(d.brief, todayIST()) }))) }
-        catch (e) { console.error(e); ctl.enqueue(enc.encode(JSON.stringify({ error: 'The draft could not be written. Please try again, or start from a destination plan.' }))) }
-        finally { clearInterval(beat); ctl.close() }
-      },
-    }), { headers: { 'content-type': 'application/x-ndjson' } })
+    return slow(async () => ({ trip: await draftTrip(d.brief, todayIST()) }), 'The draft could not be written. Please try again, or start from a destination plan.')
+  })
+  app.post('/ai/offers', async (c) => {
+    need(c, 'vendors.edit'); await aiGuard(c)
+    const d = await body(c, z.object({ text: z.string().max(60000).default(''), files: z.array(z.object({ mime: z.enum(['application/pdf', 'image/jpeg']), data: z.string().max(5.8e6).regex(/^[A-Za-z0-9+/=]+$/) })).max(6).default([]) })); if (!d.text.trim() && !d.files.length) fail(400, 'Add some text or a file.')
+    return slow(async () => ({ offers: await readOffers(d.text.trim(), d.files, todayIST()) }), 'The AI could not read this. Try a clearer copy, or type the package in by hand.')
   })
   app.post('/ai/lead', async (c) => {
     need(c, 'leads.edit'); await aiGuard(c); const d = await body(c, z.object({ text: z.string().trim().min(5).max(8000) }))

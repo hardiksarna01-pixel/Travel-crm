@@ -145,6 +145,7 @@ export interface Settings {
   first_response_mins: number; auto_followup_days: number
   legal_name: string; gstin: string; address: string; state: string; sac: string; invoice_note: string
   pay: PayMethod[]; emails?: EmailTemplate[]; forms?: FeedbackForm[]
+  /** Rupees for one unit of a foreign currency, set by the team. */ fx?: Record<string, number>; fx_on?: string; /** Added to a vendor's net rate to get a first selling price. */ markup?: number
 }
 export const DEFAULT_SETTINGS: Settings = {
   company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30, auto_followup_days: 2,
@@ -163,6 +164,8 @@ export const PERMISSIONS = {
   'itineraries.view_all': ['Itineraries', 'See everyone’s itineraries', ''],
   'costing.view': ['Itineraries', 'See net cost and margin', 'Hidden from everyone else, including on the API.'],
   'templates.manage': ['Itineraries', 'Manage templates and forms', 'Saved itineraries, email templates and feedback forms.'],
+  'vendors.view': ['Vendors', 'See vendor packages', 'Net rates also need “See net cost and margin”.'],
+  'vendors.edit': ['Vendors', 'Import and edit vendor packages', 'Add vendors, read their messages and files, and set exchange rates.'],
   'bookings.manage': ['Bookings', 'Create and edit bookings', ''],
   'payments.record': ['Bookings', 'Record payments', ''],
   'invoices.manage': ['Bookings', 'Create and cancel invoices', 'Everyone with access to a booking can still download its invoices.'],
@@ -181,7 +184,7 @@ export const DEFAULT_ROLES: Role[] = [
   { key: 'manager', name: 'Manager', description: 'Runs the sales floor. Sees all leads, margins and reports.', system: true,
     permissions: ALL_PERMISSIONS.filter((p) => !p.startsWith('admin.')) },
   { key: 'agent', name: 'Sales agent', description: 'Works on their own leads and quotes. Cannot see margins.', system: true,
-    permissions: ['leads.edit', 'itineraries.create', 'bookings.manage', 'payments.record'] },
+    permissions: ['leads.edit', 'itineraries.create', 'vendors.view', 'bookings.manage', 'payments.record'] },
   { key: 'accounts', name: 'Accounts', description: 'Handles bookings and payments across the team.', system: true,
-    permissions: ['leads.view_all', 'itineraries.view_all', 'costing.view', 'bookings.manage', 'payments.record', 'invoices.manage', 'reports.view'] },
+    permissions: ['leads.view_all', 'itineraries.view_all', 'costing.view', 'vendors.view', 'bookings.manage', 'payments.record', 'invoices.manage', 'reports.view'] },
 ]

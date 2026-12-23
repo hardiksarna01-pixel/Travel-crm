@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS } from '../shared/types'
 import { createServer, type AddressInfo } from 'node:net'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { newQuote } from '../shared/services'
+import { readOffer } from '../shared/vendor'
 import { DEFAULT_EMAILS } from '../shared/email'
 import { DEFAULT_FORMS } from '../shared/feedback'
 import { todayIST } from '../shared/format'
@@ -285,6 +286,25 @@ describe('invoices, feedback and email', () => {
     expect((await agent.get('/feedback')).body.feedback).toHaveLength(1); expect((await other.get('/feedback')).body.feedback).toHaveLength(0)
     const open = `/public/feedback/trip~${brands[1].slug}`; expect((await anon.get(open)).body.open).toBe(true)
     expect((await anon.post(open, { answers: { overall: 5 } })).status).toBe(400); expect((await anon.post(open, { name: 'Walk-in', answers: { overall: 5 } })).status).toBe(200); expect((await anon.get('/public/feedback/trip~nope')).status).toBe(404)
+  })
+  it('keeps vendor packages, updates rates, takes imports back and hides net prices from agents', async () => {
+    const o = (p: object = {}) => ({ ...readOffer('Bali Escape\n6 Nights / 7 Days\nRs 50,000 per person twin sharing\nCWB 40,000/-\nDeparture dates\n12 Jan 2099 - 10 seats\nInclusions\nHotel with breakfast\nCall Sunrise 9811122333 for net rates\nDay 1: Arrival\nDay 2: Ubud', todayIST()), ...p })
+    expect((await agent.post('/vendors/import', { name: 'x', vendor: { name: 'Sunrise' }, offers: [o()] })).status).toBe(403)
+    const a = (await admin.post('/vendors/import', { name: 'Chat', vendor: { name: 'Sunrise', phone: '+91 98111 22333' }, offers: [o(), o({ title: 'Dubai Lite', destination: 'Dubai', nights: 3, price: 21000, departures: [] })] })).body; expect(a).toMatchObject({ added: 2, updated: 0 })
+    const chk = (await admin.post('/vendors/check', { items: [{ ...o({ price: 48000 }), vendor_id: a.vendor_id }, { ...o({ title: 'Island week' }), vendor_id: '' }] })).body; expect(chk[0].same.price).toBe(50000); expect(chk[1].same).toBeNull(); expect(chk[1].rivals[0]).toMatchObject({ vendor_name: 'Sunrise', price: 50000 })
+    const b = (await admin.post('/vendors/import', { name: 'Chat 2', vendor: { name: 'sunrise' }, offers: [o({ price: 48000, days: [], inclusions: [] })] })).body; expect(b).toMatchObject({ added: 0, updated: 1, vendor_id: a.vendor_id })
+    let [bali] = (await admin.get('/vendors/offers?q=ubud')).body.offers; expect(bali).toMatchObject({ price: 48000, history: [{ price: 50000 }] }); expect(bali.days).toHaveLength(2)
+    const seen = (await agent.get(`/vendors/suggest?kind=package&destination=Bali&nights=6&date=2099-01-14`)).body.offers[0]; expect(seen.offer.price).toBe(0); expect(seen.net).toBeNull(); expect(JSON.stringify(seen)).not.toMatch(/48,?000|50,?000|40,?000/)
+    const made = (await agent.post(`/vendors/offers/${bali.id}/use`, { brand_id: brands[0].id, adults: 2, children: 1, departure_id: bali.departures[0].id })).body, it = (await agent.get(`/itineraries/${made.id}`)).body; expect(it.costing).toBeUndefined()
+    expect(it.doc).toMatchObject({ tour: 'group', start_date: '2099-01-12', nights: 6, price_mode: 'per_person', international: true }); expect(it.doc.options[0]).toMatchObject({ adult: 55200, child: 46000 }); expect(it.doc.inclusions).toEqual(['Hotel with breakfast']); expect(JSON.stringify(it.doc)).not.toMatch(/sunrise|98111/i)
+    const full = (await admin.get(`/itineraries/${made.id}`)).body; expect(full.costing.items[0]).toMatchObject({ label: 'Sunrise: Bali Escape', amount: 48000 * 2 + 40000 })
+    const visa = (await admin.post('/vendors/offers', { ...readOffer('Bali visa on arrival help, 30 days\nUSD 40 per person', todayIST()), vendor_id: a.vendor_id })).body; expect(visa.kind).toBe('visa')
+    expect((await agent.put('/vendors/rates', { fx: { USD: 90 }, markup: 20 })).status).toBe(403); expect((await admin.put('/vendors/rates', { fx: { USD: 90 }, markup: 20 })).status).toBe(200); expect((await agent.get('/boot')).body.settings.markup).toBeUndefined()
+    expect((await agent.post(`/vendors/offers/${visa.id}/add`, { itinerary_id: made.id, version: 99 })).status).toBe(409)
+    expect((await agent.post(`/vendors/offers/${visa.id}/add`, { itinerary_id: made.id, version: full.version })).status).toBe(200)
+    const after = (await admin.get(`/itineraries/${made.id}`)).body; expect(after.doc.visas).toHaveLength(1); expect(after.costing.items[1].amount).toBe(3600 * 3); expect(after.doc.options[0].adult).toBe(55200 + 4150)
+    expect((await admin.del(`/vendors/imports/${b.import_id}`)).body).toEqual({ removed: 0, restored: 1 }); [bali] = (await admin.get('/vendors/offers?q=bali escape')).body.offers; expect(bali).toMatchObject({ price: 50000, history: [] }); expect(bali.inclusions.length).toBeGreaterThan(0)
+    expect((await admin.del(`/vendors/imports/${a.import_id}`)).body.removed).toBe(2)
   })
   it('lets only template managers change emails and forms', async () => {
     expect((await agent.put('/templates/emails', { emails: [] })).status).toBe(403)

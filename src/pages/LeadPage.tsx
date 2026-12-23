@@ -11,6 +11,7 @@ import { Item, Menu } from '../Shell'
 import { Avatar, Btn, confirmBox, ErrorCard, StateChip, Seg, Skel, StageChip, Tag } from '../ui/kit'
 import { EmailBox } from '../ui/EmailBox'
 import { LeadForm } from '../ui/LeadForm'
+import { HaveCard } from '../ui/WhatWeHave'
 import { NewItinerary } from '../ui/NewItinerary'
 import { BookForm } from '../ui/BookForm'
 import { ItStatus, themeName, type ItinRow } from '../ui/Ticket'
@@ -59,6 +60,7 @@ export default function LeadPage() {
               : <div className="flex flex-wrap items-center justify-between gap-3 bg-sand rounded-xl p-4 mt-2"><p className="text-ink2 text-pretty max-w-md">No itinerary yet. {l.service === 'package' ? `Start from a ready ${l.destination || 'destination'} plan and change what you need.` : `This guest asked for ${KINDS[l.service].name.toLowerCase()} only.`}</p>{can('itineraries.create') && <Btn kind="p" icon={<MapPlus size={17} />} onClick={() => setMk(true)}>Create itinerary</Btn>}</div>}
             {bookings.map((x) => <Link key={x.id} to={`/bookings/${x.id}`} className="mt-3 flex items-center gap-3 bg-leaf-t text-leaf rounded-xl px-4 py-3 font-medium"><CircleCheckBig size={18} />Booking {x.ref}, {x.status}<span className="ml-auto num">{money(x.total)}</span></Link>)}
           </section>
+          {can('itineraries.create') && l.destination && !bookings.length && l.status !== 'lost' && <HaveCard want={{ kind: l.service, destination: l.destination, nights: l.nights, date: l.travel_date, pax: l.adults + l.children, budget: l.budget }} brandId={l.brand_id} leadId={l.id} />}
           <section className="card p-5"><h2 className="text-[17px] mb-3">Activity</h2>
             {ed && <form className="mb-5" onSubmit={(e) => { e.preventDefault(); log() }}><div className="scroll-x mb-2"><Seg label="What happened" value={type} onChange={setType} items={LOG.map(([k, n]) => [k, n])} /></div><textarea aria-label="Details" className="field" rows={2} placeholder={type === 'no_answer' ? 'Optional note, for example: try after 6 pm' : 'What did they say?'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) log() }} /><div className="flex justify-end mt-2"><Btn sm kind="p" type="submit" busy={busy} disabled={type === 'note' && !text.trim()}>Save</Btn></div></form>}
             <ol className="relative">{activities.map((a, i) => { const [n, I, c] = ACT[a.type] || ACT.note; return <li key={a.id} className="flex gap-3 pb-4 relative">{i < activities.length - 1 && <span className="absolute left-[15px] top-8 bottom-0 w-px bg-line2" />}<span className={`w-8 h-8 rounded-full grid place-items-center shrink-0 ${c}`}><I size={15} /></span><div className="min-w-0 pt-1 leading-snug"><p className="text-[14px]"><b className="font-medium text-[15px]">{n}</b> <span className="text-ink3">{a.user_id ? `${userName(a.user_id)}, ` : ''}<time title={clock(a.created_at)}>{ago(a.created_at)}</time></span></p>{a.body && <p className="whitespace-pre-line text-ink2 break-words">{a.body}</p>}</div></li> })}</ol>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, BookmarkPlus, Check, CircleCheckBig, Combine, CopyPlus, FileDown, ImagePlus, MoreHorizontal, Send, Trash2, TriangleAlert } from 'lucide-react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { ArrowLeft, BookmarkPlus, Check, CircleCheckBig, Combine, CopyPlus, FileDown, Handshake, ImagePlus, MoreHorizontal, Send, Trash2, TriangleAlert } from 'lucide-react'
 import { THEMES, type Itinerary, type ItineraryDoc, type Lead, type ThemeKey } from '../../shared/types'
 import { money } from '../../shared/format'
 import { payName } from '../../shared/pay'
@@ -22,6 +22,7 @@ import { PdfView } from '../ui/PdfView'
 import { PicPicker } from '../ui/Photos'
 import { SendBox } from '../ui/Send'
 import { ItStatus } from '../ui/Ticket'
+import { HaveBox } from '../ui/WhatWeHave'
 
 type Tab = 'trip' | 'days' | 'group' | 'what' | 'price' | 'details' | 'files' | 'cost'
 /** Little paper sheet that hints at each design's character. */
@@ -46,7 +47,7 @@ function Loaded({ id }: { id: string }) {
 function Edit({ first, reload }: { first: Itinerary; reload: () => void }) {
   const { can, brands, brand, me } = useApp(), nav = useNavigate(), qc = useQueryClient(), id = first.id
   const [it, setIt] = useState(first), [v, setV] = useState({ doc: first.doc, theme: first.theme, brand_id: first.brand_id, costing: first.costing }), [state, setState] = useState<'saved' | 'dirty' | 'saving' | 'error' | 'conflict'>('saved')
-  const [tab, setTab] = useState<Tab>('trip'), [side, setSide] = useState<'edit' | 'preview'>('edit'), [box, setBox] = useState<'' | 'send' | 'book' | 'cover'>(''), [busy, setBusy] = useState('')
+  const [tab, setTab] = useState<Tab>('trip'), [side, setSide] = useState<'edit' | 'preview'>('edit'), [box, setBox] = useState<'' | 'send' | 'book' | 'cover' | 'have'>(''), loc = useLocation(), [checks, setChecks] = useState<string[]>(() => (loc.state as { checks?: string[] } | null)?.checks || []), [busy, setBusy] = useState('')
   const live = useRef(v), version = useRef(first.version), saving = useRef<Promise<void> | null>(null), dirty = useRef(false); 
   const editable = can('itineraries.create') && (!it.is_template || can('templates.manage')), b = brand(v.brand_id) || brands[0], doc = v.doc
   const lead = useQuery({ queryKey: ['lead', it.lead_id], enabled: !!it.lead_id, retry: false, queryFn: () => api.get<{ lead: Lead }>(`/leads/${it.lead_id}`) })
@@ -79,8 +80,9 @@ function Edit({ first, reload }: { first: Itinerary; reload: () => void }) {
       <header className="px-4 md:px-7 pt-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 grow"><Link to={it.lead_id ? `/leads/${it.lead_id}` : '/itineraries'} className="link text-[14px] inline-flex items-center gap-1"><ArrowLeft size={15} />{it.lead_id ? lead.data?.lead.name || 'Lead' : 'Itineraries'}</Link><div className="flex items-center gap-2.5 flex-wrap"><h1 className="truncate text-[25px]">{doc.title || 'Untitled itinerary'}</h1>{it.is_template ? <span className="chip bg-gold-t text-gold2">Template</span> : <ItStatus s={it.status} />}<span role="status" className={`text-[14px] inline-flex items-center gap-1 ${state === 'error' || state === 'conflict' ? 'text-chili' : 'text-ink3'}`}>{state === 'saved' && <Check size={14} />}{{ saved: 'Saved', dirty: 'Editing', saving: 'Saving', error: 'Not saved', conflict: 'Not saved' }[state]}</span>{state === 'error' && <button type="button" className="link text-[14px]" onClick={() => save().catch(oops)}>Try again</button>}</div></div>
         <div className="flex gap-2 items-center"><span className="fig text-[22px] mr-2 max-sm:hidden">{total ? money(total) : ''}</span><Btn busy={busy === 'pdf'} icon={<FileDown size={17} />} onClick={savePdf}><span className="max-sm:hidden">Download PDF</span><span className="sm:hidden">PDF</span></Btn>{!it.is_template && editable && <Btn kind="w" busy={busy === 'send'} icon={<Send size={17} />} onClick={() => after('send', () => setBox('send'))}>Send</Btn>}
-          {editable && <Menu right label="More actions" w="w-60" button={() => <span className="btn btn-s btn-i"><MoreHorizontal size={18} /></span>}>{(close) => <>{!it.is_template && can('bookings.manage') && <Item onClick={() => { close(); after('book', () => setBox('book')) }}><CircleCheckBig size={16} />Confirm booking</Item>}{!it.is_template && <Item onClick={() => { close(); after('mix', () => nav(`/itineraries/combine?ids=${id}${it.lead_id ? `&lead=${it.lead_id}` : ''}`)) }}><Combine size={16} />Combine with other quotes</Item>}<Item onClick={() => { close(); copy(false) }}><CopyPlus size={16} />Duplicate</Item>{!it.is_template && can('templates.manage') && <Item onClick={() => { close(); copy(true) }}><BookmarkPlus size={16} />Save as template</Item>}<Item onClick={() => { close(); del() }}><Trash2 size={16} className="text-chili" />Delete</Item></>}</Menu>}</div>
+          {editable && <Menu right label="More actions" w="w-60" button={() => <span className="btn btn-s btn-i"><MoreHorizontal size={18} /></span>}>{(close) => <>{!it.is_template && can('bookings.manage') && <Item onClick={() => { close(); after('book', () => setBox('book')) }}><CircleCheckBig size={16} />Confirm booking</Item>}{!it.is_template && <Item onClick={() => { close(); after('mix', () => nav(`/itineraries/combine?ids=${id}${it.lead_id ? `&lead=${it.lead_id}` : ''}`)) }}><Combine size={16} />Combine with other quotes</Item>}{can('vendors.view') && <Item onClick={() => { close(); setBox('have') }}><Handshake size={16} />Add a vendor rate</Item>}<Item onClick={() => { close(); copy(false) }}><CopyPlus size={16} />Duplicate</Item>{!it.is_template && can('templates.manage') && <Item onClick={() => { close(); copy(true) }}><BookmarkPlus size={16} />Save as template</Item>}<Item onClick={() => { close(); del() }}><Trash2 size={16} className="text-chili" />Delete</Item></>}</Menu>}</div>
       </header>
+      {checks.length > 0 && <div className="mx-4 md:mx-7 mb-3 bg-gold-t rounded-xl px-4 py-3 flex items-start gap-3"><TriangleAlert size={18} className="text-gold2 mt-0.5 shrink-0" /><div className="grow"><b className="font-medium">Check before you send</b><ul>{checks.map((x) => <li key={x}>{x}</li>)}</ul></div><Btn sm kind="g" onClick={() => { setChecks([]); nav(loc.pathname, { replace: true, state: null }) }}>Done</Btn></div>}
       {state === 'conflict' && <div className="mx-4 md:mx-7 mb-3 bg-gold-t rounded-xl p-3 flex flex-wrap items-center gap-3"><TriangleAlert size={18} className="text-gold2" /><span className="grow">Someone else saved this itinerary while you were editing. Load their version to continue. Your last change is not included.</span><Btn sm onClick={reload}>Load their version</Btn></div>}
       <div className="lg:hidden px-4 mb-3"><Seg full label="View" value={side} onChange={setSide} items={[['edit', 'Edit'], ['preview', 'PDF preview']]} /></div>
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(380px,44%)] border-t border-line">
@@ -93,7 +95,7 @@ function Edit({ first, reload }: { first: Itinerary; reload: () => void }) {
             <section className="card p-4"><h3 className="mb-2">Highlights</h3><LineList items={doc.highlights} onChange={(highlights) => set({ highlights })} add="Add highlight" label="Highlight" /></section></div>}
           {tab === 'days' && <DayEditor doc={doc} set={set} />}
           {tab === 'group' && <GroupEditor doc={doc} set={set} />}
-          {tab === 'what' && <div className="grid grid-cols-[minmax(0,1fr)] gap-5">{(doc.kind === 'package' || doc.kind === 'flights' || doc.flights.length > 0) && <FlightEditor doc={doc} set={set} />}{(doc.kind === 'package' || doc.kind === 'cabs' || doc.cabs.length > 0) && <CabEditor doc={doc} set={set} />}{(doc.kind === 'activities' || doc.sights.length > 0) && <SightEditor doc={doc} set={set} />}{(doc.kind === 'package' || doc.kind === 'visa' || doc.visas.length > 0) && <VisaEditor doc={doc} set={set} />}</div>}
+          {tab === 'what' && <div className="grid grid-cols-[minmax(0,1fr)] gap-5">{can('vendors.view') && <button type="button" className="link inline-flex items-center gap-1.5 w-fit" onClick={() => setBox('have')}><Handshake size={16} />Add from vendor rates</button>}{(doc.kind === 'package' || doc.kind === 'flights' || doc.flights.length > 0) && <FlightEditor doc={doc} set={set} />}{(doc.kind === 'package' || doc.kind === 'cabs' || doc.cabs.length > 0) && <CabEditor doc={doc} set={set} />}{(doc.kind === 'activities' || doc.sights.length > 0) && <SightEditor doc={doc} set={set} />}{(doc.kind === 'package' || doc.kind === 'visa' || doc.visas.length > 0) && <VisaEditor doc={doc} set={set} />}</div>}
           {tab === 'price' && <PriceEditor doc={doc} set={set} />}
           {tab === 'files' && <OrderEditor doc={doc} set={set} />}
           {tab === 'details' && <div className="grid gap-5"><div className="grid md:grid-cols-2 gap-5"><section className="card p-4"><h3 className="mb-2">Included</h3><LineList items={doc.inclusions} onChange={(inclusions) => set({ inclusions })} add="Add line" label="Included" /></section><section className="card p-4"><h3 className="mb-2">Not included</h3><LineList items={doc.exclusions} onChange={(exclusions) => set({ exclusions })} add="Add line" label="Not included" /></section></div>
@@ -108,6 +110,7 @@ function Edit({ first, reload }: { first: Itinerary; reload: () => void }) {
           <p className="text-[13.5px] text-ink3 flex items-center gap-2"><Tag sm b={b} full /> name, colours and logo are used.</p></aside>
       </div>
       {box === 'send' && <SendBox it={it} doc={doc} brand={b} theme={v.theme} lead={lead.data?.lead} phone={lead.data?.lead.phone || ''} onClose={() => setBox('')} onSent={() => setIt((x) => (x.status === 'draft' ? { ...x, status: 'sent' } : x))} onShare={(share_token) => setIt((x) => ({ ...x, share_token }))} />}
+      {box === 'have' && <HaveBox want={{ kind: doc.kind, destination: doc.destination, nights: doc.nights || null, date: doc.start_date || null, pax: doc.adults + doc.children, not: id }} itinerary={{ id, brand_id: v.brand_id, before: save, version: () => version.current }} onClose={() => setBox('')} onAdded={reload} />}
       {box === 'book' && <BookForm it={{ ...it, ...v, costing: v.costing }} lead={lead.data?.lead} onClose={() => setBox('')} />}
       {box === 'cover' && <PicPicker title="Cover picture" scene={doc.scene} onClose={() => setBox('')} start={doc.destination} onPhoto={(p) => set((d) => ({ cover_media_id: p.ref, credits: p.credit ? { ...d.credits, [p.ref]: p.credit } : d.credits }))} onScene={(scene) => set({ scene, cover_media_id: 'art' })} />}
     </div>
