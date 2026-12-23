@@ -56,6 +56,7 @@ const MIGRATIONS: string[] = [
   CREATE TABLE bookings (id text PRIMARY KEY, ref serial, lead_id text REFERENCES leads(id) ON DELETE SET NULL, itinerary_id text REFERENCES itineraries(id) ON DELETE SET NULL, brand_id text NOT NULL REFERENCES brands(id), owner_id text REFERENCES users(id) ON DELETE SET NULL,
     customer text NOT NULL, phone text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '', destination text NOT NULL DEFAULT '', start_date text, end_date text, total double precision NOT NULL DEFAULT 0, cost double precision NOT NULL DEFAULT 0, status text NOT NULL DEFAULT 'confirmed',
     schedule jsonb NOT NULL DEFAULT '[]', notes text NOT NULL DEFAULT '', is_sample boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now());
+  CREATE INDEX bookings_lead ON bookings(lead_id);
   CREATE TABLE payments (id text PRIMARY KEY, booking_id text NOT NULL REFERENCES bookings(id) ON DELETE CASCADE, amount double precision NOT NULL, mode text NOT NULL, account text NOT NULL DEFAULT '', reference text NOT NULL DEFAULT '', paid_at text NOT NULL, note text NOT NULL DEFAULT '', user_id text REFERENCES users(id) ON DELETE SET NULL, created_at timestamptz NOT NULL DEFAULT now());
   CREATE INDEX payments_booking ON payments(booking_id);
   CREATE TABLE invoices (id text PRIMARY KEY, kind text NOT NULL, series text NOT NULL, seq int NOT NULL, number text NOT NULL UNIQUE, brand_id text NOT NULL REFERENCES brands(id), booking_id text REFERENCES bookings(id) ON DELETE SET NULL,

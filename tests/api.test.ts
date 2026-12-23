@@ -141,6 +141,26 @@ describe('itineraries, sharing and money', () => {
   it('builds every destination for any length', () => { for (const d of DESTINATIONS) for (const n of [1, 3, d.nights, 9]) { const x = buildFromDestination(d.key, n, {}, DEFAULT_SETTINGS); expect(x.days).toHaveLength(n + 1); expect(x.options[0].hotels.reduce((s, h) => s + h.nights, 0)).toBe(n) } })
 })
 
+describe('lead status', () => {
+  it('puts every lead in one status, from new to paid', async () => {
+    const b = brands[0].id, mk = async (name: string, x: object = {}) => (await admin.post('/leads', { brand_id: b, name, destination: 'Statusland', value: 50000, ...x })).body.id as string, state = async (id: string) => (await admin.get(`/leads/${id}`)).body.lead
+    const id = await mk('Step'); expect((await state(id)).state).toBe('new')
+    await admin.patch(`/leads/${id}`, { status: 'contacted' }); expect((await state(id)).state).toBe('warm')
+    await db.query(`UPDATE leads SET last_activity_at = now() - interval '15 days' WHERE id = $1`, [id]); expect((await state(id)).state).toBe('cold')
+    await admin.patch(`/leads/${id}`, { priority: 'hot' }); expect((await state(id)).state).toBe('hot')
+    await admin.patch(`/leads/${id}`, { status: 'won' }); expect(await state(id)).toMatchObject({ state: 'about', due: 50000 })
+    const bk = (await admin.post('/bookings', { lead_id: id, brand_id: b, customer: 'Step', destination: 'Statusland', total: 40000 })).body; expect(await state(id)).toMatchObject({ state: 'about', due: 40000 })
+    await admin.post(`/bookings/${bk.id}/payments`, { amount: 10000, mode: 'UPI', paid_at: todayIST() }); expect(await state(id)).toMatchObject({ state: 'part', due: 30000 })
+    expect((await admin.get('/leads/states?q=Statusland')).body.states).toEqual([{ k: 'part', n: 1, amount: 30000 }])
+    await admin.post(`/bookings/${bk.id}/payments`, { amount: 30000, mode: 'UPI', paid_at: todayIST() }); expect((await state(id)).state).toBe('paid')
+    const lost = await mk('Gone'); await admin.patch(`/leads/${lost}`, { status: 'lost', lost_reason: 'Price too high' }); const cold = await mk('Chilly', { priority: 'cold' })
+    expect((await admin.get('/leads?q=Statusland&state=paid,cold')).body.leads.map((l: any) => l.id).sort()).toEqual([id, cold].sort()); expect((await admin.get('/leads?q=Statusland&view=board&state=lost')).body.leads).toHaveLength(1)
+    await admin.patch(`/bookings/${bk.id}`, { status: 'cancelled' }); expect((await state(id)).state).toBe('lost')
+    const all = (await admin.get('/leads/states')).body.states.reduce((s: number, x: any) => s + x.n, 0); expect(all).toBe((await admin.get('/leads')).body.total)
+    expect((await agent.get('/leads/states?q=Statusland')).body.states).toEqual([])
+  })
+})
+
 describe('quote types, combining and group tours', () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...Array(40).fill(0)]), one = async (kind: any, x: object = {}) => { const doc = Object.assign(newQuote(kind, { destination: 'Dubai', from: 'Delhi', start_date: '2027-03-01' }, brands[0], DEFAULT_SETTINGS), x); return (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'essential', doc })).body.id as string }
   const send = (path: string, data: BodyInit, type: string, cookie: string) => app.request('/api' + path, { method: 'POST', body: data, headers: { 'x-crm': '1', 'content-type': type, cookie } })

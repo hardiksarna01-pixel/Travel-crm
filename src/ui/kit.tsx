@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Inp
 import { createRoot } from 'react-dom/client'
 import { Link } from 'react-router'
 import { ArrowLeft, X, Loader2, Plus, Star } from 'lucide-react'
-import type { Brand, SceneKey } from '../../shared/types'
+import { LEAD_STATES, STATE_LABEL, type Brand, type LeadState, type SceneKey } from '../../shared/types'
 import { scene } from '../art/scenes'
 import { mediaUrl } from '../lib/api'
 
@@ -97,7 +97,8 @@ export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
 const STAGE_STYLE: Record<string, string> = { new: 'bg-gold-t text-gold2', contacted: 'bg-[#e8eff8] text-[#285480]', quoted: 'bg-[#f1e9fa] text-[#65408f]', negotiation: 'bg-teal-t text-teal', won: 'bg-leaf-t text-leaf', lost: 'bg-[#f1ebe6] text-ink2' }
 export const StageChip = ({ s, label }: { s: string; label: string }) => <span className={`chip ${STAGE_STYLE[s] || STAGE_STYLE.lost}`}>{label}</span>
 export const STAGE_DOT: Record<string, string> = { new: '#F2A21B', contacted: '#4C7FB5', quoted: '#8B62BD', negotiation: '#0B7A75', won: '#2B8A50', lost: '#A3938A' }
-export const Heat = ({ p }: { p: string }) => <span className={`chip ${p === 'hot' ? 'bg-chili-t text-chili' : p === 'warm' ? 'bg-gold-t text-gold2' : 'bg-[#eef2f5] text-[#4a6075]'}`}>{p[0].toUpperCase() + p.slice(1)}</span>
+const STATE_STYLE: Record<LeadState, string> = { new: 'bg-[#e8eff8] text-[#285480]', hot: 'bg-chili-t text-chili', warm: 'bg-gold-t text-gold2', cold: 'bg-[#eef2f5] text-[#4a6075]', about: 'bg-jamun-t text-jamun', part: 'bg-teal-t text-teal', paid: 'bg-leaf-t text-leaf', lost: 'bg-[#f1ebe6] text-ink2' }
+export const StateChip = ({ s = 'warm' }: { s?: LeadState }) => <span className={`chip whitespace-nowrap ${STATE_STYLE[s]}`} title={LEAD_STATES.find(([k]) => k === s)?.[2]}>{STATE_LABEL[s]}</span>
 /** Hotel stars, or a guest's rating when `of` is given: the missing ones are drawn pale. */
 export const Stars = ({ n, of = n }: { n: number; of?: number }) => n ? <span className="inline-flex text-gold shrink-0" role="img" aria-label={of > n ? `${n} of ${of} stars` : `${n} star`}>{Array.from({ length: of }, (_, i) => <Star key={i} size={13} fill="currentColor" strokeWidth={0} className={i < n ? '' : 'text-[#ead9c8]'} />)}</span> : null
 

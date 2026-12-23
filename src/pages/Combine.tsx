@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router'
 import { closestCenter, DndContext, DragOverlay, pointerWithin, useDraggable, useDroppable, type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
@@ -29,13 +29,18 @@ function Card({ i, on, add, ghost }: { i: ItinRow; on?: boolean; add?: () => voi
     </li>
   )
 }
+/** Takes quotes dragged from the list and files dragged from the computer. */
+function Tray({ held, onFiles, children }: { held: boolean; onFiles: (f: FileList) => void; children: ReactNode }) {
+  const d = useDroppable({ id: 'tray' }), [over, setOver] = useState(false)
+  return <div ref={d.setNodeRef} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); onFiles(e.dataTransfer.files) }} className={`rounded-2xl border-2 border-dashed p-3 transition-colors ${over || (held && d.isOver) ? 'border-jamun bg-jamun-t' : held ? 'border-jamun/50 bg-card' : 'border-line2 bg-card'}`}>{children}</div>
+}
 /** Prefer whatever is under the pointer, and fall back to the nearest row when sorting from the keyboard. */
 const hit: CollisionDetection = (a) => { const p = pointerWithin(a); const rows = p.filter((x) => x.id !== 'tray'); return rows.length ? rows : p.length ? p : a.pointerCoordinates ? [] : closestCenter(a) }
 
 export default function Combine() {
   const [sp] = useSearchParams(), nav = useNavigate(), qc = useQueryClient(), { brands, brand, brandId, settings } = useApp(), leadId = sp.get('lead') || ''
   const [ids, setIds] = useState<string[]>(() => (sp.get('ids') || '').split(',').filter(Boolean).slice(0, 12)), [files, setFiles] = useState<DocFile[]>([]), [text, setText] = useState(''), q = useDebounced(text.trim()), [kind, setKind] = useState<Kind | ''>(''), [from, setFrom] = useState<'lead' | 'quotes' | 'templates'>(leadId ? 'lead' : 'quotes')
-  const [held, setHeld] = useState<ItinRow | null>(null), [over, setOver] = useState(false), [busy, setBusy] = useState(false), [title, setTitle] = useState<string | null>(null), [bid, setBid] = useState(''), [theme, setTheme] = useState<ThemeKey | ''>(''), [checks, setChecks] = useState<{ id: string; list: string[] } | null>(null)
+  const [held, setHeld] = useState<ItinRow | null>(null), [busy, setBusy] = useState(false), [title, setTitle] = useState<string | null>(null), [bid, setBid] = useState(''), [theme, setTheme] = useState<ThemeKey | ''>(''), [checks, setChecks] = useState<{ id: string; list: string[] } | null>(null)
   const lead = useQuery({ queryKey: ['lead', leadId], enabled: !!leadId, queryFn: () => api.get<{ lead: Lead }>(`/leads/${leadId}`) }).data?.lead
   const shelf = useQuery({ queryKey: ['itineraries', 'shelf', from, brandId, kind, q, leadId], queryFn: () => api.get<{ itineraries: ItinRow[] }>(`/itineraries${qs({ templates: from === 'templates' && 1, lead: from === 'lead' && leadId, brand: from === 'lead' ? '' : brandId, kind, q })}`), placeholderData: (p) => p })
   const full = useQueries({ queries: ids.map((id) => ({ queryKey: ['itinerary-piece', id], queryFn: () => api.get<Itinerary>(`/itineraries/${id}`), staleTime: 0, retry: false })) }), loaded = full.map((x) => x.data).filter((x): x is Itinerary => !!x), stamp = loaded.map((x) => `${x.id}.${x.version}`).join()
@@ -45,7 +50,7 @@ export default function Combine() {
     const base = emptyDoc(b, settings); if (lead) Object.assign(base, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '', destination: lead.destination })
     return combine(loaded.map((x) => ({ doc: x.doc })), base, files)
   }, [stamp, b?.id, lead?.id, files]) // eslint-disable-line react-hooks/exhaustive-deps
-  const main = loaded.find((x) => x.doc.kind === 'package') || loaded[0], look = (theme || main?.theme || b?.theme || 'essential') as ThemeKey, sensors = useDragSensors(), tray = useDroppable({ id: 'tray' })
+  const main = loaded.find((x) => x.doc.kind === 'package') || loaded[0], look = (theme || main?.theme || b?.theme || 'essential') as ThemeKey, sensors = useDragSensors()
   useEffect(() => { const bad = full.findIndex((x) => x.isError); if (bad >= 0) { oops(full[bad].error); setIds((l) => l.filter((_, i) => i !== bad)) } }, [full.map((x) => x.status).join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const add = (id: string, at = ids.length) => setIds((l) => (l.includes(id) || l.length >= 12 ? l : [...l.slice(0, at), id, ...l.slice(at)]))
   const end = (e: DragEndEvent) => {
@@ -69,11 +74,11 @@ export default function Combine() {
             <div className="scroll-x flex gap-1.5 mb-3 pb-1" role="group" aria-label="Type">{(['', ...KIND_KEYS] as const).map((k) => { const I = k ? KIND_ICON[k] : null; return <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={`h-8 px-3 rounded-full border text-[14px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 ${kind === k ? 'bg-jamun-t border-jamun text-jamun' : 'bg-card border-line2 text-ink2'}`}>{I && <I size={14} />}{k ? KINDS[k].name : 'All types'}</button> })}</div>
             {shelf.isPending ? <Skel n={4} h={76} /> : rows.length ? <ul className="grid gap-2 lg:max-h-[calc(100dvh-290px)] overflow-y-auto pr-1 -mr-1 pb-2">{rows.map((i) => <Card key={i.id} i={i} on={ids.includes(i.id)} add={() => add(i.id)} />)}</ul> : <p className="text-ink2 py-8 text-center">{q || kind ? 'Nothing matches.' : from === 'lead' ? 'This lead has no quotes yet.' : 'Nothing saved here yet.'}</p>}</section>
           <section aria-label="Final itinerary" className="lg:sticky lg:top-20 grid gap-4">
-            <div ref={tray.setNodeRef} onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); up.add(e.dataTransfer.files) }} className={`rounded-2xl border-2 border-dashed p-3 transition-colors ${over || (held && tray.isOver) ? 'border-jamun bg-jamun-t' : held ? 'border-jamun/50 bg-card' : 'border-line2 bg-card'}`}>
+            <Tray held={!!held} onFiles={up.add}>
               {ids.length > 0 && <SortableContext items={ids} strategy={verticalListSortingStrategy}><ul className="grid gap-2">{ids.map((id, n) => { const x = full[n]?.data; return <SortRow key={id} id={id} label={x?.title || `quote ${n + 1}`} className="bg-sand rounded-xl pr-1.5 min-h-14">{x ? <><div className="grow min-w-0 leading-snug py-2"><b className="font-medium block truncate">{x.title || 'Untitled'}</b><span className="text-[13.5px] text-ink2 flex flex-wrap gap-x-3"><KindTag k={x.doc.kind} group={x.doc.tour === 'group'} /><span>{[spanText(x.doc), pax(x.doc.adults, x.doc.children)].filter(Boolean).join(', ')}</span></span></div><span className="num font-semibold whitespace-nowrap">{quoteTotal(x.doc) ? money(quoteTotal(x.doc)) : ''}</span></> : <div className="skel grow h-9" />}<Btn kind="g" sm aria-label={`Take out ${x?.title || 'quote'}`} icon={<X size={16} />} onClick={() => setIds((l) => l.filter((i) => i !== id))} /></SortRow> })}</ul></SortableContext>}
               {files.length > 0 && <ul className={`grid gap-2 ${ids.length ? 'mt-2' : ''}`}>{files.map((f) => <li key={f.id} className="bg-sand rounded-xl pl-3 pr-1.5 min-h-11 flex items-center gap-2"><FileRow f={f} onRemove={() => setFiles((l) => l.filter((x) => x.id !== f.id))} /></li>)}</ul>}
               <div className={`text-center px-4 ${ids.length || files.length ? 'pt-4 pb-2' : 'py-14'}`}>{!ids.length && !files.length && <><FileUp size={26} className="mx-auto text-jamun mb-2" /><b className="font-head font-[650] text-[18px] block">Drop the first quote here</b><p className="text-ink2 max-w-xs mx-auto mt-1 mb-3">Put the main package first. Flights, hotels, cabs and visa can follow in any order.</p></>}<Btn sm busy={!!up.busy} icon={<FileUp size={15} />} onClick={() => input.current?.click()}>{up.busy ? `Adding ${up.busy}` : 'Add a PDF or picture'}</Btn><input ref={input} type="file" hidden multiple accept={FILE_TYPES} onChange={(e) => { up.add(e.target.files); e.target.value = '' }} /></div>
-            </div>
+            </Tray>
             {doc && first && <div className="card p-4 grid gap-4">
               <div className="grid sm:grid-cols-3 gap-3"><In wrap="sm:col-span-3" label="Title" value={title ?? doc.title} onChange={(e) => setTitle(e.target.value)} /><Pick wrap="sm:col-span-2" label="Website" value={b.id} onChange={(e) => setBid(e.target.value)}>{brands.filter((x) => x.active || x.id === b.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick><Pick label="PDF design" value={look} onChange={(e) => setTheme(e.target.value as ThemeKey)}>{THEMES.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}</Pick></div>
               <p className="text-ink2">{[doc.customer, spanText(doc) || 'No dates yet', lengthText(doc), pax(doc.adults, doc.children)].filter(Boolean).join(', ')}</p>

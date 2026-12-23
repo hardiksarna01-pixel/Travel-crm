@@ -46,6 +46,20 @@ export interface Brand {
   capture_key: string; active: boolean; created_at: string
 }
 
+/** Where a lead really stands, worked out from its stage, quotes and payments. Every lead is in exactly one. */
+export const LEAD_STATES = [
+  ['new', 'New', 'Nobody has contacted them yet'],
+  ['hot', 'Hot', 'Marked hot, negotiating, or opened a quote in the last 3 days'],
+  ['warm', 'Warm', 'In touch and still comparing'],
+  ['cold', 'Cold', 'Marked cold, or no activity for 14 days'],
+  ['about', 'About to pay', 'Accepted a quote or booked, but has not paid anything'],
+  ['part', 'Part paid', 'Paid some of the booking. The balance is due'],
+  ['paid', 'Paid', 'Paid in full'],
+  ['lost', 'Lost', 'Marked lost, or the booking was cancelled'],
+] as const
+export type LeadState = (typeof LEAD_STATES)[number][0]
+export const STATE_LABEL = Object.fromEntries(LEAD_STATES.map(([k, n]) => [k, n])) as Record<LeadState, string>
+export interface StateSum { k: LeadState; n: number; /** Quote value, balance due or money received, depending on the state. */ amount: number }
 export interface Lead {
   id: ID; ref: number; brand_id: ID; name: string; phone: string; email: string; city: string
   destination: string; travel_date: string | null; service: Kind; nights: number | null; adults: number; children: number
@@ -53,7 +67,7 @@ export interface Lead {
   utm_source: string; utm_medium: string; utm_campaign: string; page_url: string
   message: string; owner_id: ID | null; lost_reason: string; value: number
   created_at: string; updated_at: string; last_activity_at: string; first_response_at: string | null
-  is_sample: boolean; next_task_at?: string | null; next_task_title?: string | null; itinerary_count?: number
+  is_sample: boolean; state?: LeadState; /** Balance left on a part paid booking, or what a buyer is about to pay. */ due?: number; next_task_at?: string | null; next_task_title?: string | null; itinerary_count?: number
 }
 
 export interface Activity { id: ID; lead_id: ID; user_id: ID | null; type: string; body: string; created_at: string }

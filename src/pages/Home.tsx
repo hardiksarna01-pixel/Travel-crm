@@ -2,11 +2,11 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { ArrowDownRight, ArrowUpRight, ArrowRight } from 'lucide-react'
-import { STAGE_LABEL, STAGES, type Lead, type Task } from '../../shared/types'
+import { LEAD_STATES, STAGE_LABEL, STAGES, type Lead, type StateSum, type Task } from '../../shared/types'
 import { addDays, fmtDate, money, moneyShort, num, plural, todayIST } from '../../shared/format'
 import { api, qs } from '../lib/api'
 import { ago, useApp } from '../lib/app'
-import { Art, Avatar, Btn, ErrorCard, Page, Seg, Skel, STAGE_DOT, Tag } from '../ui/kit'
+import { Art, Avatar, Btn, ErrorCard, Page, Seg, Skel, STAGE_DOT, StateChip, Tag } from '../ui/kit'
 import { Bars, Trend } from '../ui/charts'
 import { TaskRow } from './FollowUps'
 
@@ -29,6 +29,7 @@ export default function Home() {
   const q = useQuery({ queryKey: ['dashboard', from, brandId], queryFn: () => api.get<Dash>(`/dashboard${qs({ from, to: today, brand: brandId })}`), placeholderData: (p) => p })
   const tasks = useQuery({ queryKey: ['tasks', 'mine'], queryFn: () => api.get<{ tasks: Task[] }>('/tasks') })
   const fresh = useQuery({ queryKey: ['leads', 'fresh', brandId], queryFn: () => api.get<{ total: number; leads: Lead[] }>(`/leads${qs({ status: 'new', brand: brandId, sort: 'created' })}`) })
+  const states = useQuery({ queryKey: ['leads', 'states', 'home', brandId], queryFn: () => api.get<{ states: StateSum[] }>(`/leads/states${qs({ brand: brandId })}`) }), paying = useQuery({ queryKey: ['leads', 'paying', brandId], queryFn: () => api.get<{ total: number; leads: Lead[] }>(`/leads${qs({ state: 'about,part', brand: brandId, sort: 'due' })}`) })
   const hr = +new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
   const end = new Date(); end.setHours(23, 59, 59); const due = (tasks.data?.tasks || []).filter((t) => new Date(t.due_at) <= end)
   const d = q.data, b = brand(brandId), n = fresh.data?.total || 0
@@ -41,12 +42,16 @@ export default function Home() {
         <div className="relative h-full max-w-[1500px] mx-auto px-4 md:px-7 flex flex-col justify-center"><h1 className="text-[28px] md:text-[34px] max-w-[13ch] md:max-w-none">{hello}, {me.name.split(' ')[0]}</h1><p className="text-[#573c33] text-[16px] mt-1 max-w-[30ch] md:max-w-[44ch] text-pretty">{line ? `You have ${line}.` : 'All caught up. New enquiries will show here as they arrive.'}</p></div>
       </div>
       <Page title={<span className="sr-only">Today</span>}>
-        <div className="grid lg:grid-cols-2 gap-5 -mt-4 mb-7">
+        <section aria-label="Leads by status" className="-mt-4 mb-5"><ul className="card grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 overflow-hidden">{LEAD_STATES.map(([k, name, hint]) => { const x = states.data?.states.find((y) => y.k === k); return <li key={k} className="shadow-[1px_1px_0_var(--color-line)]"><Link to={`/leads?view=table&state=${k}`} title={hint} className="block px-4 py-3.5 h-full hover:bg-sand"><StateChip s={k} /><span className="fig text-[26px] block mt-1.5 leading-none">{x?.n ?? (states.data ? 0 : '–')}</span><span className="text-[13.5px] text-ink3 block mt-1 num">{x?.amount && k !== 'lost' ? `${moneyShort(x.amount)}${k === 'part' ? ' left to pay' : k === 'paid' ? ' received' : ''}` : '\u00a0'}</span></Link></li> })}</ul></section>
+        <div className="grid lg:grid-cols-2 xl:grid-cols-3 gap-5 mb-7">
           <Box title="Follow-ups due" link={<Link to="/followups" className="link text-[14px]">See all</Link>}>
             {tasks.isPending ? <Skel n={3} h={52} /> : due.length ? <div className="divide-y divide-line -my-1">{due.slice(0, 5).map((t) => <TaskRow key={t.id} t={t} />)}</div> : <p className="text-ink2 py-5">Nothing due today. Good time to call yesterday’s quotes.</p>}
           </Box>
           <Box title="Call these first" link={<Link to="/leads?status=new" className="link text-[14px]">See all{n > 5 ? ` ${n}` : ''}</Link>}>
             {fresh.isPending ? <Skel n={3} h={52} /> : n ? <ul className="divide-y divide-line -my-1">{fresh.data!.leads.slice(0, 5).map((l) => { const late = Date.now() - +new Date(l.created_at) > settings.first_response_mins * 6e4; return <li key={l.id}><Link to={`/leads/${l.id}`} className="flex items-center gap-3 py-2.5 group"><Tag b={brand(l.brand_id)} /><span className="min-w-0 grow leading-snug"><span className="font-medium group-hover:text-jamun block truncate">{l.name}</span><span className="text-[14px] text-ink3 block truncate">{[l.destination || 'No destination yet', l.source].join(', ')}</span></span><span className={`text-[14px] whitespace-nowrap ${late ? 'text-chili font-medium' : 'text-ink2'}`}>{ago(l.created_at)}</span></Link></li> })}</ul> : <p className="text-ink2 py-5">Every enquiry has had a first call.</p>}
+          </Box>
+          <Box title="Money to collect" link={<Link to="/leads?view=table&state=about,part" className="link text-[14px]">See all{(paying.data?.total || 0) > 5 ? ` ${paying.data!.total}` : ''}</Link>}>
+            {paying.isPending ? <Skel n={3} h={52} /> : paying.data?.leads.length ? <ul className="divide-y divide-line -my-1">{paying.data.leads.slice(0, 5).map((l) => <li key={l.id}><Link to={`/leads/${l.id}`} className="flex items-center gap-3 py-2.5 group"><Tag b={brand(l.brand_id)} /><span className="min-w-0 grow leading-snug"><span className="font-medium group-hover:text-jamun block truncate">{l.name}</span><span className="text-[14px] text-ink3 block truncate">{[l.destination, l.travel_date && fmtDate(l.travel_date, { year: false })].filter(Boolean).join(', ')}</span></span><span className="text-right leading-snug"><span className="num font-semibold block">{l.due ? moneyShort(l.due) : ''}</span><StateChip s={l.state} /></span></Link></li>)}</ul> : <p className="text-ink2 py-5">Nobody owes a payment right now.</p>}
           </Box>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><h2 className="text-[21px]">{d?.wide === false ? 'My numbers' : b ? `${b.name} performance` : 'Business performance'}</h2><Seg label="Date range" value={r} onChange={setR} items={[['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['fy', 'This FY']]} /></div>

@@ -53,7 +53,7 @@ export default function BookingPage() {
   const inv = useQuery({ queryKey: ['invoices', 'booking', id], queryFn: () => api.get<{ invoices: Invoice[] }>(`/invoices?booking=${id}`) }), fb = useQuery({ queryKey: ['feedback', 'booking', id], queryFn: () => api.get<{ feedback: Feedback[] }>(`/feedback?booking=${id}`) })
   if (q.isError) return <ErrorCard e={q.error} retry={() => q.refetch()} />
   if (!q.data) return <div className="p-6"><Skel /></div>
-  const b = q.data, br = brand(b.brand_id), done = () => { for (const k of ['bookings', 'dashboard', 'lead', 'invoices']) qc.invalidateQueries({ queryKey: [k] }) }, bal = b.total - b.paid, t = todayIST()
+  const b = q.data, br = brand(b.brand_id), done = () => { for (const k of ['bookings', 'dashboard', 'lead', 'leads', 'invoices']) qc.invalidateQueries({ queryKey: [k] }) }, bal = b.total - b.paid, t = todayIST()
   const receipt = async (p: Payment) => { setBusy(p.id); try { download(await makeReceipt({ booking: b, payment: p, brand: br! }), `Receipt-${br!.quote_prefix}-${b.ref}-${fileSafe(b.customer)}.pdf`) } catch (e) { oops(e) } finally { setBusy('') } }
   const write = (start: string, payment?: Payment) => { setMail({ start, payment }); setBox('email') }
   let left = b.paid

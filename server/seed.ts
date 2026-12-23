@@ -11,7 +11,7 @@ import { newQuote } from '../shared/services'
 import type { ItineraryDoc, Kind } from '../shared/types'
 
 const PAY = '30% to confirm the booking\n50% at least 21 days before travel\nBalance at least 7 days before travel'
-const CANCEL = '30 days or more before travel: 25% of the package cost\n15 to 29 days: 50%\n7 to 14 days: 75%\nLess than 7 days or no-show: 100%\nFlight, visa and safari permit charges are not refundable'
+const CANCEL = '30 days or more before travel: 25% of the total cost\n15 to 29 days: 50%\n7 to 14 days: 75%\nLess than 7 days or no-show: 100%\nFlight, visa and safari permit charges are not refundable'
 
 export const PALETTE: [string, string][] = [['#8A1F55', '#F2A21B'], ['#0B7A75', '#F2B33D'], ['#B4441C', '#EFC050'], ['#2F6B3A', '#E9A23B'], ['#1F5FA8', '#F5B23C'], ['#9A3A6B', '#F1B04C'], ['#A3421F', '#7FB7A3'], ['#3E6E8E', '#EFA94A']]
 
@@ -37,7 +37,8 @@ export async function seedBase(q: Q) {
     ['dubaiholidays', 'Dubai Holidays', 'www.dubaiholidays.co.in', { quote_prefix: 'DH', color: '#A9442D', accent: '#2E6143', scene: 'dubai', theme: 'signature', phone: '+91 99109 57738', whatsapp: '+91 99109 57738', email: 'support@travdeals.in', address: '121, 1st floor, MP Mall, Pitampura, New Delhi 110034' }],
     ['corbetsafari', 'Corbet Safari', 'corbetsafari.com', { quote_prefix: 'CS', color: '#1D5D35', accent: '#F97015', scene: 'jungle', theme: 'wilderness', phone: '+91 99109 57738', whatsapp: '+91 99109 57738', email: 'info@corbetsafari.com', address: 'Ranikhet Road, Ramnagar, Uttarakhand 244715' }],
   ]
-  for (const [slug, name, domain, d] of list) await q.query('INSERT INTO brands (id,slug,name,domain,data,capture_key) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING', [uid(), slug, name, domain, JSON.stringify(brandData(d)), token(12)])
+  // One second apart, so the parent website stays first in every list.
+  for (const [i, [slug, name, domain, d]] of list.entries()) await q.query(`INSERT INTO brands (id,slug,name,domain,data,capture_key,created_at) VALUES ($1,$2,$3,$4,$5,$6,now() + $7 * interval '1 second') ON CONFLICT DO NOTHING`, [uid(), slug, name, domain, JSON.stringify(brandData(d)), token(12), i])
 }
 
 /* ---------- sample data: clearly fictional, removable in one click ---------- */

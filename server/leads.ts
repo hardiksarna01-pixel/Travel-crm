@@ -9,12 +9,28 @@ const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'd
 const NEXT = `(SELECT due_at FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_at,
   (SELECT title FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_title, (SELECT count(*)::int FROM itineraries i WHERE i.lead_id = l.id) AS itinerary_count`
 
+/** One state per lead, as described in LEAD_STATES. Money comes first, then a lost lead, then how keen they are. */
+export const STATE = `CROSS JOIN LATERAL (SELECT CASE
+    WHEN m.live > 0 AND m.paid > 0 THEN CASE WHEN m.paid >= m.total THEN 'paid' ELSE 'part' END
+    WHEN l.status = 'lost' OR (m.live = 0 AND m.gone > 0) THEN 'lost'
+    WHEN m.live > 0 OR l.status = 'won' OR v.accepted THEN 'about'
+    WHEN l.priority = 'hot' OR v.opened > now() - interval '3 days' THEN 'hot'
+    WHEN l.priority = 'cold' THEN 'cold'
+    WHEN l.status = 'new' THEN 'new'
+    WHEN l.status = 'negotiation' THEN 'hot'
+    WHEN l.last_activity_at < now() - interval '14 days' THEN 'cold'
+    ELSE 'warm' END AS state, m.paid, CASE WHEN m.live > 0 THEN GREATEST(m.total - m.paid, 0) ELSE l.value END AS due
+  FROM (SELECT count(*) FILTER (WHERE b.status <> 'cancelled') AS live, count(*) FILTER (WHERE b.status = 'cancelled') AS gone, COALESCE(sum(b.total) FILTER (WHERE b.status <> 'cancelled'), 0) AS total,
+      COALESCE(sum((SELECT sum(p.amount) FROM payments p WHERE p.booking_id = b.id)) FILTER (WHERE b.status <> 'cancelled'), 0) AS paid FROM bookings b WHERE b.lead_id = l.id) m,
+    (SELECT COALESCE(bool_or(i.status = 'accepted'), false) AS accepted, max(i.last_viewed_at) AS opened FROM itineraries i WHERE i.lead_id = l.id) v) st`
+
 function filters(me: Me, q: Record<string, string | undefined>) {
   const w = scope(new Where(), me, 'l', 'leads.view_all')
   if (q.brand) w.and(`l.brand_id = ${w.p(q.brand)}`)
   if (q.owner) w.and(q.owner === 'none' ? 'l.owner_id IS NULL' : `l.owner_id = ${w.p(q.owner === 'me' ? me.id : q.owner)}`)
   if (q.service) w.and(`l.service = ${w.p(q.service)}`)
   if (q.source) w.and(`l.source = ${w.p(q.source)}`)
+  if (q.state) w.and(`st.state = ANY(${w.p(q.state.split(','))})`)
   if (q.priority) w.and(`l.priority = ${w.p(q.priority)}`)
   if (q.status) w.and(`l.status = ANY(${w.p(q.status.split(','))})`)
   if (q.from) w.and(`(l.created_at AT TIME ZONE 'Asia/Kolkata')::date >= ${w.p(q.from)}::date`)
@@ -41,28 +57,35 @@ leads.get('/', async (c) => {
   const q = c.req.query(), me = c.get('me'), db = c.get('db'), w = filters(me, q)
   if (q.view === 'board') {
     const [counts, rows] = await Promise.all([
-      db.query(`SELECT l.status, count(*)::int AS n, COALESCE(sum(l.value),0) AS value FROM leads l ${w.sql} GROUP BY 1`, w.params),
-      db.query(`SELECT * FROM (SELECT l.*, ${NEXT}, row_number() OVER (PARTITION BY l.status ORDER BY l.last_activity_at DESC) AS rn FROM leads l ${w.sql}) x WHERE rn <= 40 ORDER BY last_activity_at DESC`, w.params),
+      db.query(`SELECT l.status, count(*)::int AS n, COALESCE(sum(l.value),0) AS value FROM leads l ${STATE} ${w.sql} GROUP BY 1`, w.params),
+      db.query(`SELECT * FROM (SELECT l.*, st.state, st.due, ${NEXT}, row_number() OVER (PARTITION BY l.status ORDER BY l.last_activity_at DESC) AS rn FROM leads l ${STATE} ${w.sql}) x WHERE rn <= 40 ORDER BY last_activity_at DESC`, w.params),
     ])
     return c.json({ counts: Object.fromEntries(counts.rows.map((r) => [r.status, { n: r.n, value: r.value }])), leads: rows.rows })
   }
-  const sort = ({ created: 'l.created_at DESC', activity: 'l.last_activity_at DESC', value: 'l.value DESC', travel: 'l.travel_date ASC NULLS LAST', name: 'l.name ASC' } as Record<string, string>)[q.sort || ''] || 'l.created_at DESC'
+  const sort = ({ created: 'l.created_at DESC', activity: 'l.last_activity_at DESC', value: 'l.value DESC', travel: 'l.travel_date ASC NULLS LAST', name: 'l.name ASC', due: 'st.due DESC' } as Record<string, string>)[q.sort || ''] || 'l.created_at DESC'
   const page = Math.max(1, +(q.page || 1) || 1), size = 50
   const [n, rows] = await Promise.all([
-    db.query(`SELECT count(*)::int AS n FROM leads l ${w.sql}`, w.params),
-    db.query(`SELECT l.*, ${NEXT} FROM leads l ${w.sql} ORDER BY ${sort}, l.id LIMIT ${size} OFFSET ${(page - 1) * size}`, w.params),
+    db.query(`SELECT count(*)::int AS n FROM leads l ${STATE} ${w.sql}`, w.params),
+    db.query(`SELECT l.*, st.state, st.due, ${NEXT} FROM leads l ${STATE} ${w.sql} ORDER BY ${sort}, l.id LIMIT ${size} OFFSET ${(page - 1) * size}`, w.params),
   ])
   return c.json({ total: n.rows[0].n, page, size, leads: rows.rows })
+})
+
+/** How many leads are in each state, with the other filters applied. Used by the dashboard and the leads page. */
+leads.get('/states', async (c) => {
+  const w = filters(c.get('me'), { ...c.req.query(), state: undefined })
+  const { rows } = await c.get('db').query(`SELECT st.state AS k, count(*)::int AS n, COALESCE(sum(CASE st.state WHEN 'paid' THEN st.paid WHEN 'part' THEN st.due WHEN 'about' THEN st.due ELSE l.value END), 0) AS amount FROM leads l ${STATE} ${w.sql} GROUP BY 1`, w.params)
+  return c.json({ states: rows })
 })
 
 const cell = (v: unknown) => { let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v); if (/^[=+\-@\t]/.test(s) && !/^\+?[\d\s-]+$/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }
 leads.get('/export', async (c) => {
   need(c, 'leads.export')
   const w = filters(c.get('me'), c.req.query())
-  const { rows } = await c.get('db').query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, l.priority, l.source, l.utm_campaign, u.name AS owner, l.value, l.lost_reason, l.message, l.created_at
-    FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${w.sql} ORDER BY l.created_at DESC LIMIT 20000`, w.params)
+  const { rows } = await c.get('db').query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, st.state, l.priority, l.source, l.utm_campaign, u.name AS owner, l.value, l.lost_reason, l.message, l.created_at
+    FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${STATE} ${w.sql} ORDER BY l.created_at DESC LIMIT 20000`, w.params)
   await audit(c, 'Exported leads', `${rows.length} leads`)
-  const head = ['ref', 'website', 'name', 'phone', 'email', 'city', 'destination', 'service', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'utm_campaign', 'owner', 'value', 'lost_reason', 'message', 'created_at']
+  const head = ['ref', 'website', 'name', 'phone', 'email', 'city', 'destination', 'service', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'state', 'priority', 'source', 'utm_campaign', 'owner', 'value', 'lost_reason', 'message', 'created_at']
   return c.body('\ufeff' + [head.join(','), ...rows.map((r) => head.map((h) => cell(r[h])).join(','))].join('\r\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="leads.csv"' })
 })
 
@@ -142,14 +165,15 @@ leads.post('/bulk', async (c) => {
 leads.get('/:id', async (c) => {
   const lead = await getLead(c, c.req.param('id')), db = c.get('db'), me = c.get('me')
   const dup = scope(new Where(), me, 'l', 'leads.view_all'); dup.and(`l.phone_norm = ${dup.p(lead.phone_norm)} AND l.phone_norm <> '' AND l.id <> ${dup.p(lead.id)}`)
-  const [a, t, i, b, o] = await Promise.all([
+  const [a, t, i, b, o, st] = await Promise.all([
     db.query('SELECT * FROM activities WHERE lead_id = $1 ORDER BY created_at DESC, id LIMIT 200', [lead.id]),
     db.query('SELECT * FROM tasks WHERE lead_id = $1 ORDER BY done_at IS NOT NULL, due_at', [lead.id]),
     db.query('SELECT id, ref, brand_id, title, destination, status, theme, total, share_token, view_count, last_viewed_at, updated_at, created_at, doc->>\'nights\' AS nights FROM itineraries WHERE lead_id = $1 ORDER BY updated_at DESC', [lead.id]),
     db.query('SELECT id, ref, total, status FROM bookings WHERE lead_id = $1', [lead.id]),
     db.query(`SELECT l.id, l.ref, l.name, l.destination, l.status, l.brand_id, l.created_at FROM leads l ${dup.sql} ORDER BY l.created_at DESC LIMIT 10`, dup.params),
+    db.query(`SELECT st.state, st.due FROM leads l ${STATE} WHERE l.id = $1`, [lead.id]),
   ])
-  return c.json({ lead, activities: a.rows, tasks: t.rows, itineraries: i.rows, bookings: b.rows, others: o.rows })
+  return c.json({ lead: { ...lead, ...st.rows[0] }, activities: a.rows, tasks: t.rows, itineraries: i.rows, bookings: b.rows, others: o.rows })
 })
 leads.patch('/:id', async (c) => {
   need(c, 'leads.edit')

@@ -8,7 +8,7 @@ import { KINDS } from '../../shared/kinds'
 import { api } from '../lib/api'
 import { ago, clock, oops, toast, useApp } from '../lib/app'
 import { Item, Menu } from '../Shell'
-import { Avatar, Btn, confirmBox, ErrorCard, Heat, Seg, Skel, StageChip, Tag } from '../ui/kit'
+import { Avatar, Btn, confirmBox, ErrorCard, StateChip, Seg, Skel, StageChip, Tag } from '../ui/kit'
 import { EmailBox } from '../ui/EmailBox'
 import { LeadForm } from '../ui/LeadForm'
 import { NewItinerary } from '../ui/NewItinerary'
@@ -43,7 +43,7 @@ export default function LeadPage() {
     <div className="px-4 md:px-7 py-5 max-w-[1500px] mx-auto">
       <Link to="/leads" className="link text-[14px] inline-flex items-center gap-1 mb-3"><ArrowLeft size={15} />Leads</Link>
       <header className="flex flex-wrap items-start justify-between gap-4 mb-4">
-        <div className="min-w-0"><div className="flex items-center gap-2.5 flex-wrap"><h1>{l.name}</h1><Heat p={l.priority} /></div><p className="text-ink2 mt-1 flex items-center gap-2 flex-wrap"><Tag b={b} full /><span className="text-ink3">Lead {l.ref}, added {ago(l.created_at)}</span></p></div>
+        <div className="min-w-0"><div className="flex items-center gap-2.5 flex-wrap"><h1>{l.name}</h1><StateChip s={l.state} />{(l.state === 'about' || l.state === 'part') && !!l.due && <span className="num text-ink2">{money(l.due)} {l.state === 'part' ? 'balance due' : 'to pay'}</span>}</div><p className="text-ink2 mt-1 flex items-center gap-2 flex-wrap"><Tag b={b} full /><span className="text-ink3">Lead {l.ref}, added {ago(l.created_at)}</span></p></div>
         <div className="flex flex-wrap gap-2">
           {ph && <a className="btn btn-s" href={`tel:+${ph}`} onClick={() => setType('call')}><Phone size={17} />Call</a>}{ph && <a className="btn btn-w" href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" onClick={() => setType('whatsapp')}><MessageCircle size={17} />WhatsApp</a>}
           {b && <Btn icon={<Mail size={17} />} onClick={() => setMail(true)}>Email</Btn>}{can('itineraries.create') && <Btn kind="p" icon={<MapPlus size={17} />} onClick={() => setMk(true)}>Create itinerary</Btn>}
