@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { createRoot } from 'react-dom/client'
-import { X, Loader2, Plus, Star } from 'lucide-react'
+import { Link } from 'react-router'
+import { ArrowLeft, X, Loader2, Plus, Star } from 'lucide-react'
 import type { Brand, SceneKey } from '../../shared/types'
 import { scene } from '../art/scenes'
 import { mediaUrl } from '../lib/api'
@@ -84,8 +85,8 @@ export const Cover = ({ k, media, className = '' }: { k: SceneKey; media?: strin
 /** Luggage tag in the website's own colours: the quickest way to tell 20 sites apart. */
 export function Tag({ b, full, sm }: { b?: Brand; full?: boolean; sm?: boolean }) {
   if (!b) return null
-  const initials = b.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-  const t = <span title={b.name} className="inline-flex items-center gap-1 pl-1.5 pr-2 font-head font-[700] text-white shrink-0" style={{ background: b.color, height: sm ? 18 : 22, fontSize: sm ? 11 : 12, clipPath: 'polygon(7px 0,100% 0,100% 100%,7px 100%,0 70%,0 30%)' }}><span className="w-[5px] h-[5px] rounded-full bg-white/90" />{initials}</span>
+  const initials = b.name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
+  const t = <span title={b.name} className="inline-flex items-center gap-1 pl-1.5 pr-2 font-head font-[700] text-white shrink-0" style={{ minWidth: sm ? 34 : 39, background: b.color, height: sm ? 18 : 22, fontSize: sm ? 11 : 12, clipPath: 'polygon(7px 0,100% 0,100% 100%,7px 100%,0 70%,0 30%)' }}><span className="w-[5px] h-[5px] rounded-full bg-white/90" />{initials}</span>
   return full ? <span className="inline-flex items-center gap-2 min-w-0">{t}<span className="truncate">{b.name}</span></span> : t
 }
 const TONES = ['#F9D9E4', '#FFE4B8', '#CFEAE5', '#DDEBCB', '#E5DBF0', '#FBD8C6']
@@ -103,8 +104,8 @@ export function Empty({ art = 'voyage', title, text, action }: { art?: SceneKey;
   return <div className="card overflow-hidden max-w-lg mx-auto text-center my-6"><Art k={art} className="w-full h-40" /><div className="p-6"><h3 className="text-[18px]">{title}</h3><p className="text-ink2 mt-1 mb-4 text-pretty">{text}</p>{action}</div></div>
 }
 export const Skel = ({ n = 4, h = 72 }: { n?: number; h?: number }) => <div className="grid gap-3" aria-label="Loading">{Array.from({ length: n }, (_, i) => <div key={i} className="skel" style={{ height: h }} />)}</div>
-export function Page({ title, sub, actions, children }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
-  return <div className="px-4 md:px-7 py-5 max-w-[1500px] mx-auto"><header className="flex flex-wrap items-end justify-between gap-3 mb-5"><div className="min-w-0"><h1>{title}</h1>{sub && <p className="text-ink2 mt-0.5">{sub}</p>}</div>{actions && <div className="flex flex-wrap gap-2">{actions}</div>}</header>{children}</div>
+export function Page({ title, sub, actions, back, children }: { back?: [string, string]; title: ReactNode; sub?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+  return <div className="px-4 md:px-7 py-5 max-w-[1500px] mx-auto"><header className="flex flex-wrap items-end justify-between gap-3 mb-5"><div className="min-w-0">{back && <Link to={back[0]} className="link text-[14px] inline-flex items-center gap-1 mb-2"><ArrowLeft size={15} />{back[1]}</Link>}<h1>{title}</h1>{sub && <p className="text-ink2 mt-0.5">{sub}</p>}</div>{actions && <div className="flex flex-wrap gap-2">{actions}</div>}</header>{children}</div>
 }
 export function ErrorCard({ e, retry }: { e: unknown; retry?: () => void }) { return <div className="card p-6 text-center max-w-md mx-auto my-8"><h3>This page could not load</h3><p className="text-ink2 my-2">{e instanceof Error ? e.message : 'Please try again.'}</p>{retry && <Btn onClick={retry}>Try again</Btn>}</div> }
 

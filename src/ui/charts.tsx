@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { addDays, fmtDate, num } from '../../shared/format'
 
 const JAMUN = '#8A1F55', GOLD = '#D98A0B'
-const nice = (m: number) => { if (m <= 4) return 4; const p = 10 ** Math.floor(Math.log10(m)); return [1, 2, 4, 5, 8, 10].map((k) => k * p).find((x) => x >= m)! }
+const nice = (m: number) => { if (m <= 4) return m <= 2 ? 2 : 4; const p = 10 ** Math.floor(Math.log10(m)); return (p === 1 ? [6, 8, 10] : [1, 2, 4, 6, 8, 10]).map((k) => k * p).find((x) => x >= m)! }
 
 /** Enquiries and bookings over time, with a shared crosshair. Long ranges group by week. */
 export function Trend({ from, to, leads, won }: { from: string; to: string; leads: { d: string; n: number }[]; won: { d: string; n: number }[] }) {

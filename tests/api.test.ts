@@ -144,6 +144,21 @@ describe('admin tools and reports', () => {
     expect((await admin.get('/campaigns')).body.campaigns.length).toBeGreaterThan(3); expect((await admin.get('/pulse?since=2020-01-01')).status).toBe(200)
     await admin.post('/admin/sample', { on: false }); expect((await admin.get('/leads')).body.total).toBe(before)
   }, 60000)
+  it('keeps payment options for admins, logs changes and shows them only when asked', async () => {
+    const bank = { id: 'b1', kind: 'bank', label: 'HDFC', on: true, holder: 'Test Travels', bank: 'HDFC Bank', branch: '', account: '50200012345678', type: '', ifsc: 'HDFC0001234', swift: '', upi: '', url: '', note: '' }
+    expect((await agent.put('/admin/payments', { pay: [bank] })).status).toBe(403)
+    expect((await admin.put('/admin/payments', { pay: [{ ...bank, ifsc: 'BAD' }] })).status).toBe(400)
+    expect((await admin.put('/admin/payments', { pay: [bank] })).status).toBe(200)
+    const s = (await admin.get('/boot')).body.settings; const { pay, ...rest } = s; expect(pay).toHaveLength(1)
+    expect((await admin.put('/admin/settings', rest)).status).toBe(200); expect((await admin.get('/boot')).body.settings.pay).toHaveLength(1)
+    await admin.put('/admin/payments', { pay: [{ ...bank, account: '99900011122' }] })
+    expect(JSON.stringify((await admin.get('/admin/audit')).body)).toContain('ending 5678 → HDFC ending 1122')
+    const doc = buildFromDestination('goa', 3, {}, DEFAULT_SETTINGS), it = (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'postcard', doc })).body, id = it.id || it.itinerary.id
+    const tok = (await admin.post(`/itineraries/${id}/share`, { on: true })).body.share_token, seen = async () => JSON.stringify((await anon.get(`/public/trip/${tok}`)).body)
+    expect(await seen()).not.toContain('99900011122')
+    const cur = (await admin.get(`/itineraries/${id}`)).body, x = cur.itinerary || cur; doc.show.bank = true; expect((await admin.put(`/itineraries/${id}`, { doc, version: x.version, theme: x.theme, brand_id: x.brand_id })).status).toBe(200)
+    expect(await seen()).toContain('99900011122')
+  })
   it('stores images and rejects other files', async () => {
     const up = (b: Uint8Array) => app.request('/api/library?name=x', { method: 'POST', body: b as any, headers: { 'x-crm': '1' } }); expect((await up(new Uint8Array([1, 2]))).status).toBe(401)
   })

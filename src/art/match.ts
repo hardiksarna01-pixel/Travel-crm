@@ -1,9 +1,10 @@
 import type { Day, SceneKey } from '../../shared/types'
 
 const RULES: [RegExp, SceneKey][] = [
+  // A desert safari is about dunes, so the trip's own art suits it better than the jungle.
   [/burj|dubai|abu dhabi|marina|palm jum|atlantis/i, 'dubai'],
   [/backwater|houseboat|alleppey|alappuzha|kumarakom|munnar|thekkady|kerala|tea (garden|estate)/i, 'kerala'],
-  [/safari|jungle|tiger|corbett|ranthambore|national park|dhikala|wildlife|kanha|gir\b/i, 'jungle'],
+  [/(?<!desert )safari(?! world)|jungle|tiger|corbett|ranthambore|national park|dhikala|wildlife|kanha|gir\b/i, 'jungle'],
   [/shikara|dal lake|srinagar|gulmarg|pahalgam|sonamarg/i, 'kashmir'],
   [/taj mahal|agra|fatehpur/i, 'taj'],
   [/fort|palace|haveli|jaipur|udaipur|jodhpur|jaisalmer|pushkar/i, 'rajasthan'],
