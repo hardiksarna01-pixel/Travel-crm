@@ -112,9 +112,10 @@
 "name":"Ba Na Hills cable car",
 "at":"da nang|vietnam",
 "m":[
-"ba na hills",
 "ba na hills cable car",
-"bana hills"
+"bana hills cable car",
+"ba na cable car",
+"~cable car"
 ],
 "by":"vtt",
 "lic":"CC BY-SA 3.0",
@@ -397,6 +398,44 @@
 "by":"Nagarjun",
 "lic":"CC BY 2.0",
 "url":"https://www.flickr.com/photos/64924693@N00/6657361059/"
+},
+{
+"id":"museum-of-the-future",
+"name":"Museum of the Future",
+"at":"dubai|uae",
+"m":[
+"museum of the future"
+],
+"by":"Wikimedia Commons",
+"lic":"CC0 1.0",
+"url":"https://pd12m.s3.us-west-2.amazonaws.com/images/8a6ce53a-5a18-5436-9087-e92e9fae91db.jpeg"
+},
+{
+"id":"bali-swing",
+"name":"Bali swing",
+"at":"bali|ubud|indonesia",
+"m":[
+"bali swing",
+"ubud swing",
+"~jungle swing",
+"~swing"
+],
+"by":"Artem Beliaikin",
+"lic":"CC0 1.0",
+"url":"https://pd12m.s3.us-west-2.amazonaws.com/images/8c621d01-494d-559a-b649-5252ef0c2cfb.jpeg"
+},
+{
+"id":"tashkent-metro",
+"name":"Tashkent metro",
+"at":"tashkent|uzbekistan",
+"m":[
+"tashkent metro",
+"~metro ride",
+"~metro station"
+],
+"by":"Wikimedia Commons",
+"lic":"CC0 1.0",
+"url":"https://pd12m.s3.us-west-2.amazonaws.com/images/17562d05-3293-5e99-9913-972e3c4f3112.jpeg"
 },
 {
 "id":"phi-phi-islands",
