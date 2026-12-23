@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { insert, insertAll, setClause, Where, type Q, type Row } from './db'
-import { audit, body, can, canBrand, fail, getLead, log, need, needBrand, router, scope } from './ctx'
+import { audit, body, can, canBrand, fail, getBooking, getLead, log, need, needBrand, router, scope } from './ctx'
 import { leadFields, leadNew, taskSchema } from './schemas'
 import { STAGE_LABEL, type Me } from '../shared/types'
 import { phoneDigits, uid } from '../shared/format'
+import { nextStep, startPlan, stopPlans } from './follow'
 
 const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'destination', 'travel_date', 'service', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'message', 'owner_id', 'lost_reason', 'value', 'first_response_at', 'closed_at'] as const
 const NEXT = `(SELECT due_at FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_at,
@@ -104,7 +105,7 @@ leads.post('/', async (c) => {
   await needOwner(db, d.owner_id, d.brand_id)
   const row = await db.tx(async (q) => {
     const r = await insert(q, 'leads', { id: uid(), ...d, phone_norm: phoneDigits(d.phone || '') })
-    await log(q, r.id, me.id, 'created', `Added by ${me.name}`); return r
+    await log(q, r.id, me.id, 'created', `Added by ${me.name}`); if (r.status === 'new' || r.status === 'contacted') await startPlan(q, 'lead', r as never); return r
   })
   return c.json(row)
 })
@@ -198,7 +199,10 @@ async function applyPatch(q: Q, me: Me, lead: Row, d: Row) {
   }
   const w = new Where(), set = setClause(w, p, EDITABLE)
   if (!set.length) return lead
-  return (await q.query(`UPDATE leads SET ${set.join(', ')}, updated_at = now()${moved ? ', last_activity_at = now()' : ''} WHERE id = ${w.p(lead.id)} RETURNING *`, w.params)).rows[0]
+  const r = (await q.query(`UPDATE leads SET ${set.join(', ')}, updated_at = now()${moved ? ', last_activity_at = now()' : ''} WHERE id = ${w.p(lead.id)} RETURNING *`, w.params)).rows[0]
+  if (moved && ['negotiation', 'won', 'lost'].includes(r.status)) await stopPlans(q, lead.id)
+  else if (!lead.owner_id && r.owner_id && ['new', 'contacted'].includes(r.status)) await startPlan(q, 'lead', r as never)
+  return r
 }
 
 leads.post('/bulk', async (c) => {
@@ -246,7 +250,10 @@ leads.post('/:id/activities', async (c) => {
   await c.get('db').tx(async (q) => {
     await log(q, lead.id, me.id, d.type, d.body)
     if (d.type === 'note') await q.query('UPDATE leads SET last_activity_at = now() WHERE id = $1', [lead.id])
-    else { await respond(q, lead.id); if (lead.status === 'new' && d.type !== 'no_answer') await applyPatch(q, me, { ...lead, first_response_at: lead.first_response_at || new Date() }, { status: 'contacted' }) }
+    else {
+      if (d.type === 'call' || d.type === 'meeting') await stopPlans(q, lead.id) // They spoke, so the canned steps no longer fit.
+      await respond(q, lead.id); if (lead.status === 'new' && d.type !== 'no_answer') await applyPatch(q, me, { ...lead, first_response_at: lead.first_response_at || new Date() }, { status: 'contacted' })
+    }
   })
   return c.json({ ok: true })
 })
@@ -255,9 +262,9 @@ leads.post('/:id/activities', async (c) => {
 export const tasks = router()
 tasks.get('/', async (c) => {
   const me = c.get('me'), q = c.req.query(), w = new Where()
-  if (q.owner === 'all' && can(me, 'leads.view_all')) { if (!me.all_brands) w.and(`(l.brand_id IS NULL OR l.brand_id = ANY(${w.p(me.brand_ids)}))`) } else w.and(`t.owner_id = ${w.p(me.id)}`)
+  if (q.owner === 'all' && can(me, 'leads.view_all')) { if (!me.all_brands) w.and(`(COALESCE(l.brand_id, b.brand_id) IS NULL OR COALESCE(l.brand_id, b.brand_id) = ANY(${w.p(me.brand_ids)}))`) } else w.and(`t.owner_id = ${w.p(me.id)}`)
   w.and(q.done ? 't.done_at > now() - interval \'14 days\'' : 't.done_at IS NULL')
-  return c.json({ tasks: (await c.get('db').query(`SELECT t.*, l.name AS lead_name, l.phone AS lead_phone, l.brand_id, l.destination, l.status AS lead_status FROM tasks t LEFT JOIN leads l ON l.id = t.lead_id ${w.sql} ORDER BY ${q.done ? 't.done_at DESC' : 't.due_at'} LIMIT 300`, w.params)).rows })
+  return c.json({ tasks: (await c.get('db').query(`SELECT t.*, COALESCE(b.customer, l.name) AS lead_name, COALESCE(NULLIF(b.phone, ''), l.phone) AS lead_phone, COALESCE(b.brand_id, l.brand_id) AS brand_id, COALESCE(NULLIF(b.destination, ''), l.destination) AS destination, l.status AS lead_status FROM tasks t LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN bookings b ON b.id = t.booking_id ${w.sql} ORDER BY ${q.done ? 't.done_at DESC' : 't.due_at'} LIMIT 300`, w.params)).rows })
 })
 tasks.post('/', async (c) => {
   need(c, 'leads.edit'); const d = await body(c, taskSchema.required({ title: true, due_at: true })), me = c.get('me'), db = c.get('db')
@@ -267,7 +274,7 @@ tasks.post('/', async (c) => {
   return c.json(await insert(db, 'tasks', { id: uid(), lead_id: lead?.id || null, owner_id: owner, title: d.title, type: d.type || 'call', due_at: d.due_at }))
 })
 async function getTask(c: Parameters<typeof getLead>[0], id: string) {
-  const t = (await c.get('db').query('SELECT t.*, l.brand_id FROM tasks t LEFT JOIN leads l ON l.id = t.lead_id WHERE t.id = $1', [id])).rows[0], me = c.get('me')
+  const t = (await c.get('db').query('SELECT t.*, COALESCE(l.brand_id, b.brand_id) AS brand_id FROM tasks t LEFT JOIN leads l ON l.id = t.lead_id LEFT JOIN bookings b ON b.id = t.booking_id WHERE t.id = $1', [id])).rows[0], me = c.get('me')
   if (!t || (t.owner_id !== me.id && !(can(me, 'leads.view_all') && (!t.brand_id || canBrand(me, t.brand_id))))) fail(404, 'This follow-up no longer exists.')
   return t
 }
@@ -278,8 +285,40 @@ tasks.patch('/:id', async (c) => {
   const r = await c.get('db').tx(async (q) => {
     const x = (await q.query(`UPDATE tasks SET ${set.join(', ')} WHERE id = ${w.p(t.id)} RETURNING *`, w.params)).rows[0]
     if (d.done && !t.done_at && t.lead_id) { await log(q, t.lead_id, me.id, 'task_done', t.title); await q.query('UPDATE leads SET last_activity_at = now() WHERE id = $1', [t.lead_id]) }
+    if (d.done && !t.done_at) await nextStep(q, t)
+    // Undo also takes back the step that finishing this one made.
+    if (d.done === false && t.done_at && t.lead_id && ['lead', 'quote'].includes(t.plan)) await q.query('DELETE FROM tasks WHERE lead_id = $1 AND plan = $2 AND done_at IS NULL AND id <> $3', [t.lead_id, t.plan, t.id])
     return x
   })
   return c.json(r)
 })
 tasks.delete('/:id', async (c) => { need(c, 'leads.edit'); const t = await getTask(c, c.req.param('id')); await c.get('db').query('DELETE FROM tasks WHERE id = $1', [t.id]); return c.json({ ok: true }) })
+
+/* ---------- messages ---------- */
+export const follow = router()
+/** Everything a message can mention: the guest, their latest priced quote and their booking. */
+follow.get('/facts', async (c) => {
+  const db = c.get('db'), b = c.req.query('booking') ? await getBooking(c, c.req.query('booking')!) : null
+  const lead = c.req.query('lead') ? await getLead(c, c.req.query('lead')!) : b?.lead_id ? (await db.query('SELECT * FROM leads WHERE id = $1', [b.lead_id])).rows[0] : null
+  if (!b && !lead) fail(400, 'Choose a lead or a booking.')
+  const bk = b || (await db.query(`SELECT b.*, COALESCE((SELECT sum(amount) FROM payments p WHERE p.booking_id = b.id), 0) AS paid FROM bookings b WHERE b.lead_id = $1 AND b.status <> 'cancelled' ORDER BY b.created_at DESC LIMIT 1`, [lead!.id])).rows[0]
+  const it = (await db.query(`SELECT id, title, destination, total, status, share_token, view_count, doc->>'valid_till' AS valid_till, doc->>'start_date' AS start_date FROM itineraries WHERE NOT is_template AND ${bk?.itinerary_id ? 'id = $1' : 'lead_id = $1'} ORDER BY (status <> 'draft') DESC, updated_at DESC LIMIT 1`, [bk?.itinerary_id || lead?.id || ''])).rows[0]
+  return c.json({ lead: lead && { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, destination: lead.destination, brand_id: lead.brand_id, status: lead.status, travel_date: lead.travel_date },
+    booking: bk ? { id: bk.id, ref: bk.ref, customer: bk.customer, phone: bk.phone, email: bk.email, destination: bk.destination, brand_id: bk.brand_id, start_date: bk.start_date, end_date: bk.end_date, total: bk.total, paid: +bk.paid, schedule: bk.schedule, status: bk.status, itinerary_id: bk.itinerary_id } : null, it: it || null })
+})
+/** Records a message that was sent, finishes its reminder and makes the next one. */
+follow.post('/sent', async (c) => {
+  need(c, 'leads.edit'); const me = c.get('me'), d = await body(c, z.object({ task_id: z.string().max(40).optional(), lead_id: z.string().max(40).nullish(), channel: z.enum(['whatsapp', 'sms', 'email', 'call', 'no_answer']), text: z.string().trim().max(4000), next_at: z.string().datetime({ offset: true }).nullish() }))
+  const t = d.task_id ? await getTask(c, d.task_id) : null, lead = t?.lead_id ? (await c.get('db').query('SELECT * FROM leads WHERE id = $1', [t.lead_id])).rows[0] : d.lead_id ? await getLead(c, d.lead_id) : null
+  return c.json(await c.get('db').tx(async (q) => {
+    if (lead) {
+      await log(q, lead.id, me.id, d.channel === 'sms' ? 'whatsapp' : d.channel, d.channel === 'sms' ? `SMS\n${d.text}` : d.text); await respond(q, lead.id)
+      if (lead.status === 'new' && d.channel !== 'no_answer') await applyPatch(q, me, { ...lead, first_response_at: lead.first_response_at || new Date() }, { status: 'contacted' })
+    }
+    if (t && !t.done_at) await q.query('UPDATE tasks SET done_at = now() WHERE id = $1', [t.id])
+    // Speaking to the guest ends the canned steps. A missed call moves to the next one.
+    if (d.channel === 'call' && lead) await stopPlans(q, lead.id)
+    if (d.next_at) { await insert(q, 'tasks', { id: uid(), lead_id: lead?.id || null, booking_id: t?.booking_id || null, owner_id: t?.owner_id || me.id, title: 'Follow up', type: 'call', due_at: d.next_at }); return { next: true } }
+    return { next: t && d.channel !== 'call' ? await nextStep(q, t) : false }
+  }))
+})

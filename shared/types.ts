@@ -1,3 +1,4 @@
+import type { FollowText, Plan } from './followup'
 import type { EmailTemplate } from './email'
 import type { FeedbackForm } from './feedback'
 import type { PayMethod } from './pay'
@@ -71,7 +72,7 @@ export interface Lead {
 }
 
 export interface Activity { id: ID; lead_id: ID; user_id: ID | null; type: string; body: string; created_at: string }
-export interface Task { id: ID; lead_id: ID | null; owner_id: ID; title: string; type: string; due_at: string; done_at: string | null; lead_name?: string; lead_phone?: string; brand_id?: ID }
+export interface Task { id: ID; lead_id: ID | null; owner_id: ID; title: string; type: string; due_at: string; done_at: string | null; lead_name?: string; lead_phone?: string; brand_id?: ID; booking_id?: ID | null; /** Made by an automatic plan. */ plan?: string; step?: string; /** Which message to send. */ msg?: string; lead_status?: Stage }
 
 export type SceneKey = 'dubai' | 'jungle' | 'kerala' | 'rajasthan' | 'himalaya' | 'beach' | 'kashmir' | 'temple' | 'city' | 'alps' | 'taj' | 'voyage'
 
@@ -127,11 +128,13 @@ export interface Itinerary {
 
 export interface ScheduleItem { id: ID; label: string; amount: number; due: string }
 export interface Payment { id: ID; booking_id: ID; amount: number; mode: string; account: string; reference: string; paid_at: string; note: string; user_id: ID | null }
+export interface Traveller { id: ID; name: string; born: string; passport: string; expires: string; note: string; ok: boolean }
+export interface Bill { id: ID; vendor: string; item: string; amount: number; due: string; paid_on: string; ref: string }
 export interface Booking {
   id: ID; ref: number; lead_id: ID | null; itinerary_id: ID | null; brand_id: ID; owner_id: ID | null
   customer: string; phone: string; email: string; destination: string; start_date: string | null; end_date: string | null
   total: number; cost?: number; status: 'confirmed' | 'travelling' | 'completed' | 'cancelled'
-  schedule: ScheduleItem[]; notes: string; created_at: string; paid: number; payments?: Payment[]
+  schedule: ScheduleItem[]; /** Names as on ID or passport. */ travellers: Traveller[]; /** What we owe hotels and vendors. Only sent to people who may see costs. */ bills?: Bill[]; notes: string; created_at: string; paid: number; payments?: Payment[]
 }
 
 export interface Campaign {
@@ -142,13 +145,13 @@ export interface Campaign {
 
 export interface Settings {
   company_name: string; gst_pct: number; tcs_pct: number; quote_valid_days: number
-  first_response_mins: number; auto_followup_days: number
+  first_response_mins: number
   legal_name: string; gstin: string; address: string; state: string; sac: string; invoice_note: string
-  pay: PayMethod[]; emails?: EmailTemplate[]; forms?: FeedbackForm[]
+  pay: PayMethod[]; emails?: EmailTemplate[]; texts?: FollowText[]; plans?: Plan[]; forms?: FeedbackForm[]
   /** Rupees for one unit of a foreign currency, set by the team. */ fx?: Record<string, number>; fx_on?: string; /** Added to a vendor's net rate to get a first selling price. */ markup?: number
 }
 export const DEFAULT_SETTINGS: Settings = {
-  company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30, auto_followup_days: 2,
+  company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30,
   legal_name: '', gstin: '', address: '', state: '07', sac: '998555', invoice_note: '', pay: [],
 }
 

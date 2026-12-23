@@ -11,6 +11,7 @@ import { KIND_KEYS } from '../shared/kinds'
 import { readPdf } from './files'
 import { uid } from '../shared/format'
 import { allow, token } from './auth'
+import { planBooking, startPlan, stopPlans } from './follow'
 import { fetchPhoto, searchPhotos } from './photos'
 
 const strip = (c: C, r: Row) => { const { is_sample, ...x } = r; void is_sample; if (!can(c.get('me'), 'costing.view')) delete x.costing; return x }
@@ -111,12 +112,10 @@ async function markSent(q: Q, c: C, r: Row, channel: string) {
   if (!r.lead_id) return
   const recent = (await q.query(`SELECT 1 FROM activities WHERE lead_id = $1 AND type = 'sent' AND body LIKE $2 AND created_at > now() - interval '10 minutes'`, [r.lead_id, `%${channel}%`])).rows[0]
   if (!recent) await log(q, r.lead_id, me.id, 'sent', `Sent “${r.title}” by ${channel}`)
-  const l = (await q.query('SELECT status, name FROM leads WHERE id = $1', [r.lead_id])).rows[0]
+  const l = (await q.query('SELECT status, name, owner_id FROM leads WHERE id = $1', [r.lead_id])).rows[0]
   if (l.status === 'new' || l.status === 'contacted') { await q.query(`UPDATE leads SET status = 'quoted' WHERE id = $1`, [r.lead_id]); await log(q, r.lead_id, me.id, 'stage', 'Moved to Quote sent') }
   await q.query(`UPDATE leads SET value = CASE WHEN $2 > 0 THEN $2 ELSE value END, first_response_at = COALESCE(first_response_at, now()), last_activity_at = now(), updated_at = now() WHERE id = $1`, [r.lead_id, r.total])
-  const days = (await q.query('SELECT data FROM settings')).rows[0].data.auto_followup_days
-  if (days > 0 && !(await q.query('SELECT 1 FROM tasks WHERE lead_id = $1 AND done_at IS NULL LIMIT 1', [r.lead_id])).rows[0])
-    await insert(q, 'tasks', { id: uid(), lead_id: r.lead_id, owner_id: me.id, title: `Follow up on the ${r.destination || ''} quote`.replace(/\s+/g, ' '), type: 'whatsapp', due_at: new Date(Date.now() + days * 864e5) })
+  if (!recent && ['new', 'contacted', 'quoted'].includes(l.status)) await startPlan(q, 'quote', { id: r.lead_id, owner_id: l.owner_id }, me.id)
 }
 itineraries.post('/:id/sent', async (c) => {
   need(c, 'itineraries.create'); const r = await getItinerary(c, c.req.param('id')), d = await body(c, z.object({ channel: z.enum(['WhatsApp', 'PDF', 'link', 'email']) }))
@@ -157,6 +156,7 @@ publicTrip.post('/:token/respond', async (c) => {
     if (!r.lead_id) return
     await log(q, r.lead_id, null, d.action === 'accept' ? 'accepted' : 'change_request', [d.action === 'accept' ? `Guest accepted “${r.title}”` : 'Guest asked for changes', d.option && `Option: ${d.option}`, d.message].filter(Boolean).join('\n'))
     await q.query(`UPDATE leads SET last_activity_at = now(), updated_at = now(), priority = 'hot', status = CASE WHEN status IN ('new','contacted','quoted') THEN 'negotiation' ELSE status END WHERE id = $1`, [r.lead_id])
+    await stopPlans(q, r.lead_id)
     const o = (await q.query('SELECT owner_id FROM leads WHERE id = $1', [r.lead_id])).rows[0]?.owner_id || r.owner_id
     if (o) await insert(q, 'tasks', { id: uid(), lead_id: r.lead_id, owner_id: o, title: d.action === 'accept' ? 'Quote accepted: collect the advance' : 'Guest asked for changes to the quote', type: 'call', due_at: new Date() })
   })
@@ -197,14 +197,15 @@ media.delete('/:id', async (c) => { need(c, 'templates.manage'); await c.get('db
 
 /* ---------- bookings and payments ---------- */
 export const bookings = router()
-const bOut = (c: C, r: Row) => { const { is_sample, ...x } = r; void is_sample; if (!can(c.get('me'), 'costing.view')) delete x.cost; return x }
+const bOut = (c: C, r: Row) => { const { is_sample, ...x } = r; void is_sample; if (!can(c.get('me'), 'costing.view')) { delete x.cost; delete x.bills } return x }
 bookings.get('/', async (c) => {
   const w = scope(new Where(), c.get('me'), 'b', 'leads.view_all'), q = c.req.query()
   if (q.brand) w.and(`b.brand_id = ${w.p(q.brand)}`)
   if (q.status) w.and(`b.status = ${w.p(q.status)}`)
   if (q.q) { const like = w.p(`%${q.q.replace(/[\\%_]/g, '\\$&')}%`); w.and(`(b.customer ILIKE ${like} OR b.destination ILIKE ${like} OR b.phone ILIKE ${like})`) }
   const { rows } = await c.get('db').query(`SELECT b.*, COALESCE((SELECT sum(amount) FROM payments p WHERE p.booking_id = b.id),0) AS paid FROM bookings b ${w.sql} ORDER BY b.created_at DESC LIMIT 500`, w.params)
-  return c.json({ bookings: rows.map((r) => bOut(c, r)) })
+  // Passport numbers stay on the booking itself.
+  return c.json({ bookings: rows.map((r) => bOut(c, { ...r, travellers: r.travellers.map((t: Row) => ({ ...t, passport: t.passport ? 'on file' : '' })) })) })
 })
 bookings.get('/:id', async (c) => { const b = await getBooking(c, c.req.param('id')); if (!b.email && b.lead_id) b.email = (await c.get('db').query('SELECT email FROM leads WHERE id = $1', [b.lead_id])).rows[0]?.email || ''; return c.json({ ...bOut(c, b), payments: (await c.get('db').query('SELECT * FROM payments WHERE booking_id = $1 ORDER BY paid_at DESC, created_at DESC', [b.id])).rows }) })
 bookings.post('/', async (c) => {
@@ -213,24 +214,26 @@ bookings.post('/', async (c) => {
   if (!can(me, 'costing.view')) {
     // Take cost from the itinerary so margin reports stay right even when the agent cannot see it.
     const it = d.itinerary_id ? (await c.get('db').query('SELECT costing FROM itineraries WHERE id = $1', [d.itinerary_id])).rows[0] : null
+    delete d.bills
     d.cost = (it?.costing?.items || []).reduce((s: number, i: Row) => s + (+i.amount || 0), 0)
   }
   const r = await c.get('db').tx(async (q) => {
-    const x = await insert(q, 'bookings', { ...d, id: uid(), owner_id: lead?.owner_id || me.id, schedule: JSON.stringify(d.schedule || []) })
+    const x = await insert(q, 'bookings', { ...d, id: uid(), owner_id: lead?.owner_id || me.id, schedule: JSON.stringify(d.schedule || []), travellers: JSON.stringify(d.travellers || []), bills: JSON.stringify(d.bills || []) })
     if (lead) {
+      await stopPlans(q, lead.id)
       await q.query(`UPDATE leads SET status = 'won', value = $2, closed_at = now(), last_activity_at = now(), updated_at = now(), first_response_at = COALESCE(first_response_at, now()) WHERE id = $1`, [lead.id, d.total])
       await log(q, lead.id, me.id, 'booked', `Booking confirmed for ₹${Math.round(d.total).toLocaleString('en-IN')}`)
     }
     if (d.itinerary_id) await q.query(`UPDATE itineraries SET status = 'accepted', accepted_at = COALESCE(accepted_at, now()) WHERE id = $1`, [d.itinerary_id])
-    return x
+    await planBooking(q, x.id); return x
   })
   return c.json({ ...bOut(c, r), paid: 0 })
 })
 bookings.patch('/:id', async (c) => {
-  need(c, 'bookings.manage'); const b = await getBooking(c, c.req.param('id')), d = await body(c, bookingSchema), w = new Where(), p: Row = { ...d, schedule: d.schedule && JSON.stringify(d.schedule) }
-  if (!can(c.get('me'), 'costing.view')) delete p.cost
-  const set = setClause(w, p, ['customer', 'phone', 'email', 'destination', 'start_date', 'end_date', 'total', 'cost', 'status', 'notes', 'schedule']); if (!set.length) return c.json(bOut(c, b))
-  const r = (await c.get('db').query(`UPDATE bookings SET ${set.join(', ')} WHERE id = ${w.p(b.id)} RETURNING *`, w.params)).rows[0]
+  need(c, 'bookings.manage'); const b = await getBooking(c, c.req.param('id')), d = await body(c, bookingSchema), w = new Where(), p: Row = { ...d, schedule: d.schedule && JSON.stringify(d.schedule), travellers: d.travellers && JSON.stringify(d.travellers), bills: d.bills && JSON.stringify(d.bills) }
+  if (!can(c.get('me'), 'costing.view')) { delete p.cost; delete p.bills }
+  const set = setClause(w, p, ['customer', 'phone', 'email', 'destination', 'start_date', 'end_date', 'total', 'cost', 'status', 'notes', 'schedule', 'travellers', 'bills']); if (!set.length) return c.json(bOut(c, b))
+  const r = await c.get('db').tx(async (q) => { const x = (await q.query(`UPDATE bookings SET ${set.join(', ')} WHERE id = ${w.p(b.id)} RETURNING *`, w.params)).rows[0]; await planBooking(q, b.id); return x })
   if (d.status === 'cancelled' && b.status !== 'cancelled') await audit(c, 'Cancelled booking', `#${b.ref} ${b.customer}`)
   return c.json({ ...bOut(c, r), paid: b.paid })
 })
@@ -239,11 +242,12 @@ bookings.post('/:id/payments', async (c) => {
   const r = await c.get('db').tx(async (q) => {
     const x = await insert(q, 'payments', { ...d, id: uid(), booking_id: b.id, user_id: me.id })
     if (b.lead_id) await log(q, b.lead_id, me.id, 'payment', `Received ₹${Math.round(d.amount).toLocaleString('en-IN')} by ${d.mode}`)
-    return x
+    await planBooking(q, b.id); return x
   }); return c.json(r)
 })
 bookings.delete('/:id/payments/:pid', async (c) => {
   need(c, 'payments.record'); const b = await getBooking(c, c.req.param('id'))
   const r = (await c.get('db').query('DELETE FROM payments WHERE id = $1 AND booking_id = $2 RETURNING amount', [c.req.param('pid'), b.id])).rows[0]
+  if (r) await planBooking(c.get('db'), b.id)
   if (r) await audit(c, 'Removed payment', `₹${r.amount} from booking #${b.ref} ${b.customer}`); return c.json({ ok: true })
 })

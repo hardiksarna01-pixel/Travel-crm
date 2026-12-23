@@ -178,6 +178,38 @@ describe('quote types, combining and group tours', () => {
   const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...Array(40).fill(0)]), one = async (kind: any, x: object = {}) => { const doc = Object.assign(newQuote(kind, { destination: 'Dubai', from: 'Delhi', start_date: '2027-03-01' }, brands[0], DEFAULT_SETTINGS), x); return (await admin.post('/itineraries', { brand_id: brands[0].id, theme: 'essential', doc })).body.id as string }
   const send = (path: string, data: BodyInit, type: string, cookie: string) => app.request('/api' + path, { method: 'POST', body: data, headers: { 'x-crm': '1', 'content-type': type, cookie } })
   const signIn = async (email: string, password: string) => (await app.request('/api/login', { method: 'POST', body: JSON.stringify({ email, password }), headers: { 'x-crm': '1', 'content-type': 'application/json' } })).headers.get('set-cookie')!.split(';')[0]
+  it('plans follow-ups from enquiry to trip and stops when the guest replies', async () => {
+    const day = (n: number) => new Date(Date.now() + n * 864e5 + 19800000).toISOString().slice(0, 10), open = async (id: string) => (await agent.get(`/leads/${id}`)).body.tasks.filter((t: any) => !t.done_at)
+    const l = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Plan Guest', phone: '9812300099', destination: 'Bali' })).body
+    let t = await open(l.id); expect(t.map((x: any) => [x.plan, x.step, x.msg])).toEqual([['lead', 'l1', 'no_answer']])
+    // A missed call moves to the next step. Undo takes that step back.
+    expect((await agent.post('/follow/sent', { task_id: t[0].id, channel: 'no_answer', text: '' })).body.next).toBe(true)
+    expect((await open(l.id)).map((x: any) => x.step)).toEqual(['l2'])
+    await agent.patch(`/tasks/${t[0].id}`, { done: false }); expect((await open(l.id)).map((x: any) => x.step)).toEqual(['l1'])
+    expect((await other.post('/follow/sent', { task_id: t[0].id, channel: 'whatsapp', text: 'x' })).status).toBe(404)
+    expect((await other.get(`/follow/facts?lead=${l.id}`)).status).toBe(404)
+    // Sending a quote swaps the plan. Accepting it ends the plan.
+    const doc = buildFromDestination('bali', 4, brands[0], DEFAULT_SETTINGS); doc.options[0].adult = 50000
+    const it1 = (await agent.post('/itineraries', { brand_id: brands[0].id, lead_id: l.id, theme: 'signature', doc })).body
+    expect((await agent.post(`/itineraries/${it1.id}/sent`, { channel: 'WhatsApp' })).status).toBe(200)
+    expect((await open(l.id)).map((x: any) => x.step)).toEqual(['q1'])
+    const f = (await agent.get(`/follow/facts?lead=${l.id}`)).body; expect(f.it.id).toBe(it1.id); expect(f.lead.status).toBe('quoted')
+    const tok = (await agent.post(`/itineraries/${it1.id}/share`, { on: true })).body.share_token
+    await anon.post(`/public/trip/${tok}/respond`, { action: 'accept' }); expect((await open(l.id)).map((x: any) => x.plan)).toEqual([''])
+    // Booking reminders follow the dates and the money.
+    const b = (await admin.post('/bookings', { brand_id: brands[0].id, lead_id: l.id, customer: 'Plan Guest', total: 1000, start_date: day(40), end_date: day(44), schedule: [{ id: 'a', label: 'Advance', amount: 300, due: day(0) }, { id: 'b', label: 'Balance', amount: 700, due: day(30) }], travellers: [{ id: 't', name: 'Plan Guest', passport: 'Z123' }], bills: [{ id: 'v', vendor: 'Hotel', amount: 500, due: day(20) }] })).body
+    const steps = async () => (await open(l.id)).filter((x: any) => x.plan === 'booking').map((x: any) => x.step).sort()
+    expect(await steps()).toEqual(['b1:a', 'b1:b', 'b2:a', 'b2:b', 'b3', 'b4', 'b5', 'b6', 'b7'])
+    await admin.post(`/bookings/${b.id}/payments`, { amount: 300, mode: 'UPI', paid_at: day(0) }); expect(await steps()).toEqual(['b1:b', 'b2:b', 'b3', 'b4', 'b5', 'b6', 'b7'])
+    await admin.patch(`/bookings/${b.id}`, { status: 'cancelled' }); expect(await steps()).toEqual([])
+    // Agents never see what we pay vendors, and lists leave out passport numbers.
+    const mine = (await agent.get(`/bookings/${b.id}`)).body; expect(mine.bills).toBeUndefined(); expect(mine.travellers[0].passport).toBe('Z123')
+    expect((await agent.get('/bookings')).body.bookings.find((x: any) => x.id === b.id).travellers[0].passport).toBe('on file')
+    expect((await agent.put('/templates/plans', { plans: [] })).status).toBe(403)
+    // A call that was answered ends the canned steps.
+    const l2 = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Talker', phone: '9812300098' })).body; await agent.post(`/leads/${l2.id}/activities`, { type: 'call', body: 'Wants March' }); expect(await open(l2.id)).toEqual([])
+    await admin.del(`/leads/${l.id}`); await admin.del(`/leads/${l2.id}`)
+  })
   it('files leads by what the guest needs', async () => {
     const l = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Visa Guest', phone: '9812300001', service: 'visa' })).body; expect(l.service).toBe('visa')
     expect((await admin.get('/leads?service=visa')).body.leads.map((x: any) => x.id)).toEqual([l.id]); expect((await admin.post('/leads', { brand_id: brands[0].id, name: 'X', service: 'boats' })).status).toBe(400)

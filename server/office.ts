@@ -3,7 +3,8 @@ import { allow, token } from './auth'
 import { audit, body, brandOut, can, fail, getBooking, getItinerary, getLead, log, need, needBrand, router, type C } from './ctx'
 import { insert, Where, type Q, type Row } from './db'
 import { mailFrom, sendMail } from './mail'
-import { emailsSchema, formsSchema, invoiceSchema, mailSchema } from './schemas'
+import { emailsSchema, formsSchema, invoiceSchema, mailSchema, plansSchema, textsSchema } from './schemas'
+import { replanBookings } from './follow'
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
 import { invoiceProblem, invoiceSum, sellerOf, seriesOf, type InvoiceKind } from '../shared/invoice'
 import { formsOf, readAnswers } from '../shared/feedback'
@@ -171,4 +172,6 @@ mail.post('/send', async (c) => {
 export const templates = router()
 const save = async (c: C, d: object, what: string) => { await c.get('db').query('UPDATE settings SET data = data || $1::jsonb WHERE id = 1', [JSON.stringify(d)]); await audit(c, what); return c.json({ ok: true }) }
 templates.put('/emails', async (c) => { need(c, 'templates.manage'); return save(c, await body(c, emailsSchema), 'Changed email templates') })
+templates.put('/texts', async (c) => { need(c, 'templates.manage'); return save(c, await body(c, textsSchema), 'Changed follow-up messages') })
+templates.put('/plans', async (c) => { need(c, 'templates.manage'); const r = await save(c, await body(c, plansSchema), 'Changed follow-up plans'); await c.get('db').tx(replanBookings); return r })
 templates.put('/forms', async (c) => { need(c, 'templates.manage'); const d = await body(c, formsSchema); if (new Set(d.forms.map((f) => f.id)).size !== d.forms.length || d.forms.some((f) => new Set(f.questions.map((x) => x.id)).size !== f.questions.length)) fail(400, 'Two items share the same id. Please reload and try again.'); return save(c, d, 'Changed feedback forms') })

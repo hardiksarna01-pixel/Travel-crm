@@ -13,7 +13,7 @@ import { Area, Btn, Field, In, Modal, Pick, Rupee, Seg, Switch, Tag } from './ki
 import { PdfView } from './PdfView'
 
 const Money2 = ({ label, value, onChange, wrap }: { label: string; value: number; onChange: (n: number) => void; wrap?: string }) => <Field label={label} className={wrap}>{(id) => <input id={id} type="number" min={0} step="0.01" className="field num" value={value || ''} onChange={(e) => onChange(+e.target.value || 0)} />}</Field>
-const blank = (brand: Brand): Booking => ({ id: '', ref: 0, lead_id: null, itinerary_id: null, brand_id: brand.id, owner_id: null, customer: '', phone: '', email: '', destination: '', start_date: null, end_date: null, total: 0, status: 'confirmed', schedule: [], notes: '', created_at: '', paid: 0 })
+const blank = (brand: Brand): Booking => ({ id: '', ref: 0, lead_id: null, itinerary_id: null, brand_id: brand.id, owner_id: null, customer: '', phone: '', email: '', destination: '', start_date: null, end_date: null, total: 0, status: 'confirmed', schedule: [], travellers: [], notes: '', created_at: '', paid: 0 })
 
 /** Makes a new invoice, edits a proforma, turns a proforma into an invoice, or credits an issued invoice. */
 export function InvoiceForm({ booking, edit, from, kind: k0 = 'tax', onClose, onDone }: { booking?: Booking; edit?: Invoice; from?: Invoice; kind?: InvoiceKind; onClose: () => void; onDone: (i: Invoice) => void }) {

@@ -5,7 +5,8 @@ import { z } from 'zod'
 import { insert, migrate, Where, type Db, type Row } from './db'
 import { allow, checkPassword, hashPassword, sha, token } from './auth'
 import { body, brandOut, can, fail, log, need, nextOwner, scope, type C, type Env } from './ctx'
-import { leads, tasks } from './leads'
+import { startPlan, stopPlans } from './follow'
+import { follow, leads, tasks } from './leads'
 import { serviceFrom } from '../shared/kinds'
 import { bookings, itineraries, media, publicTrip } from './trips'
 import { admin, campaigns, dashboard } from './admin'
@@ -85,10 +86,12 @@ export function createApp(connect: () => Promise<Db>) {
       const old = norm ? (await q.query(`SELECT * FROM leads WHERE brand_id = $1 AND phone_norm = $2 AND status NOT IN ('won','lost') AND created_at > now() - interval '90 days' ORDER BY created_at DESC LIMIT 1`, [brand.id, norm])).rows[0] : null
       if (old) {
         await log(q, old.id, null, 'reenquiry', ['Enquired again', f.destination && `Destination: ${f.destination}`, f.message].filter(Boolean).join('\n'))
-        await q.query(`UPDATE leads SET last_activity_at = now(), updated_at = now(), priority = 'hot' WHERE id = $1`, [old.id]); return { id: old.id, repeat: true }
+        await q.query(`UPDATE leads SET last_activity_at = now(), updated_at = now(), priority = 'hot' WHERE id = $1`, [old.id])
+        if (old.owner_id) { await stopPlans(q, old.id); await insert(q, 'tasks', { id: uid(), lead_id: old.id, owner_id: old.owner_id, title: 'Enquired again: call now', type: 'call', due_at: new Date() }) }
+        return { id: old.id, repeat: true }
       }
       const owner = await nextOwner(q, brand), l = await insert(q, 'leads', { id: uid(), brand_id: brand.id, ...f, phone_norm: norm, owner_id: owner })
-      await log(q, l.id, null, 'created', `Enquiry from ${brand.name}${f.utm_campaign ? `, campaign ${f.utm_campaign}` : ''}`); return { id: l.id, repeat: false }
+      await startPlan(q, 'lead', l as never); await log(q, l.id, null, 'created', `Enquiry from ${brand.name}${f.utm_campaign ? `, campaign ${f.utm_campaign}` : ''}`); return { id: l.id, repeat: false }
     })
     const back = isForm && typeof raw.redirect === 'string' && /^https?:\/\//.test(raw.redirect) ? raw.redirect : ''
     // Only redirect to the website that owns the form.
@@ -161,7 +164,7 @@ export function createApp(connect: () => Promise<Db>) {
     ])
     return c.json({ now: new Date().toISOString(), events: ev.rows, overdue: due.rows[0].n })
   })
-  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/vendors', vendors); app.route('/templates', templates)
+  app.route('/leads', leads); app.route('/tasks', tasks); app.route('/follow', follow); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/vendors', vendors); app.route('/templates', templates)
 
   const aiGuard = async (c: C) => { if (!aiReady()) fail(503, 'AI drafting is not switched on. An admin can add the key in Netlify.'); if (!(await allow(c.get('db'), `ai:${c.get('me').id}`, 40, 60))) fail(429, 'You have used AI drafting a lot this hour. Please try again later.') }
   app.post('/ai/itinerary', async (c) => {

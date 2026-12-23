@@ -1,3 +1,5 @@
+import { DEFAULT_PLANS } from '../shared/followup'
+import { planBooking } from './follow'
 import type { Q } from './db'
 import { insert } from './db'
 import { token } from './auth'
@@ -84,7 +86,11 @@ export async function loadSample(q: Q, adminId: string) {
       created_at: created, updated_at: last, last_activity_at: last, first_response_at: touched ? new Date(+created + (4 + r() * 140) * 6e4) : null, closed_at: status === 'won' || status === 'lost' ? last : null, is_sample: true })
     await insert(q, 'activities', { id: uid(), lead_id: id, type: 'created', body: `Enquiry from ${camp ? camp.name : b.name}`, created_at: created })
     if (touched) await insert(q, 'activities', { id: uid(), lead_id: id, user_id: owner, type: pick(['call', 'whatsapp']), body: pick(['Spoke to the guest. They want a comfortable hotel close to the main sights.', 'Shared options on WhatsApp. Waiting for confirmed dates.', 'Travelling with parents, so they prefer fewer stairs and a slower pace.', 'Comparing with another agent. Asked for the best price.']), created_at: last })
-    if (['contacted', 'quoted', 'negotiation'].includes(status) && owner) await insert(q, 'tasks', { id: uid(), lead_id: id, owner_id: r() < .55 ? adminId : owner, title: pick(['Call back about dates', 'Follow up on the quote', 'Send hotel photos', 'Confirm passport details']), type: pick(['call', 'whatsapp']), due_at: new Date(now + (r() * 5 - 1.6) * DAY) })
+    if (['contacted', 'quoted', 'negotiation'].includes(status) && owner) {
+      // Reminders from the plans for the first two stages. For guests who replied, one somebody wrote.
+      const k = status === 'contacted' ? 'lead' : 'quote', p = pick(DEFAULT_PLANS.find((x) => x.id === k)!.steps), mine = r() < .55 ? adminId : owner, due_at = new Date(now + (r() * 5 - 1.6) * DAY)
+      await insert(q, 'tasks', status === 'negotiation' ? { id: uid(), lead_id: id, owner_id: mine, title: pick(['Send hotel photos', 'Confirm passport details', 'Check flight options']), type: pick(['call', 'whatsapp']), due_at } : { id: uid(), lead_id: id, owner_id: mine, title: p.title, type: p.type, due_at, plan: k, step: p.id, msg: p.text })
+    }
     if (['quoted', 'negotiation', 'won'].includes(status)) {
       const doc = buildFromDestination(d.key, d.nights, b, settings)
       Object.assign(doc, { customer: nm, adults, children, start_date: travel })
@@ -95,9 +101,12 @@ export async function loadSample(q: Q, adminId: string) {
       if (status === 'won') {
         const paid = r() < .4 || back ? total : Math.round(total * .3), bid = uid()
         await insert(q, 'bookings', { id: bid, lead_id: id, itinerary_id: iid, brand_id: b.id, owner_id: owner, customer: nm, phone, destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, cost: Math.round(total * .82), is_sample: true, created_at: last,
+          travellers: JSON.stringify([{ id: uid(), name: nm, born: '1988-04-12', passport: '', expires: '', note: '', ok: back }, ...Array.from({ length: adults + children - 1 }, () => ({ id: uid(), name: '', born: '', passport: '', expires: '', note: '', ok: false }))]),
+          bills: JSON.stringify([{ id: uid(), vendor: 'Sample Hotel Desk', item: 'Hotels', amount: Math.round(total * .5), due: addDays(travel, -5), paid_on: back ? addDays(travel, -5) : '', ref: '' }, { id: uid(), vendor: 'Sample Cab Company', item: 'Cab for the whole trip', amount: Math.round(total * .2), due: addDays(travel, 0), paid_on: back ? travel : '', ref: '' }]),
           schedule: JSON.stringify([{ id: uid(), label: 'Advance', amount: Math.round(total * .3), due: last.toISOString().slice(0, 10) }, { id: uid(), label: 'Balance', amount: total - Math.round(total * .3), due: addDays(travel, -7) }]) })
         if (back) done.push({ id: bid, lead_id: id, itinerary_id: iid, brand: b, customer: nm, phone, email: '', destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, paid, owner, doc, city: '' })
         if (back || r() > .4) await insert(q, 'payments', { id: uid(), booking_id: bid, amount: paid, mode: pick(['UPI', 'Bank transfer', 'Card']), paid_at: last.toISOString().slice(0, 10), user_id: owner })
+        await planBooking(q, bid)
       }
     }
   }
@@ -144,6 +153,7 @@ async function sampleVendors(q: Q, user_id: string) {
   }
 }
 export async function clearSample(q: Q) {
+  await q.query('DELETE FROM tasks WHERE booking_id IN (SELECT id FROM bookings WHERE is_sample)')
   await q.query('DELETE FROM payments WHERE booking_id IN (SELECT id FROM bookings WHERE is_sample)')
   for (const t of ['invoices', 'feedback', 'bookings', 'itineraries', 'leads', 'campaigns']) await q.query(`DELETE FROM ${t} WHERE is_sample`)
   await q.query('DELETE FROM offers WHERE is_sample'); await q.query('DELETE FROM vendors v WHERE is_sample AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.vendor_id = v.id)')

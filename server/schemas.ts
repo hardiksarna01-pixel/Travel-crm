@@ -71,7 +71,7 @@ export const userSchema = z.object({
 }).partial()
 export const roleSchema = z.object({ name: s(40).min(1), description: s(200).default(''), permissions: z.array(z.enum(ALL_PERMISSIONS as [string, ...string[]])) })
 export const settingsSchema = z.object({
-  company_name: s(80).min(1), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), quote_valid_days: int(1, 180), first_response_mins: int(1, 10000), auto_followup_days: int(0, 60),
+  company_name: s(80).min(1), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), quote_valid_days: int(1, 180), first_response_mins: int(1, 10000),
   legal_name: s(120), gstin, address: s(400), state: stateCode, sac: s(8), invoice_note: s(600),
 }).partial()
 const payMethod = z.object({ id, kind: z.enum(['bank', 'upi', 'link', 'other']), label: txt(60), on: z.boolean(), holder: txt(120), bank: txt(80), branch: txt(80), account: txt(40), type: txt(40), ifsc: txt(20), swift: txt(20), upi: txt(80), url: txt(400), note: txt(400) }).superRefine((m, c) => { const e = payProblem(m); if (e) c.addIssue({ code: 'custom', message: `${payName(m)}: ${e}` }) })
@@ -80,6 +80,7 @@ export const taskSchema = z.object({ lead_id: id.nullable(), owner_id: id, title
 export const bookingSchema = z.object({
   lead_id: id.nullable(), itinerary_id: id.nullable(), brand_id: id, owner_id: id.nullable(), customer: s(120).min(1), phone: s(30), email: s(160), destination: s(120), start_date: date, end_date: date,
   total: amt, cost: amt, status: z.enum(['confirmed', 'travelling', 'completed', 'cancelled']), notes: s(4000),
+  travellers: z.array(z.object({ id, name: txt(120), born: txt(10), passport: txt(20), expires: txt(10), note: txt(200), ok: z.boolean().default(false) })).max(100), bills: z.array(z.object({ id, vendor: txt(120), item: txt(160), amount: amt, due: txt(10), paid_on: txt(10), ref: txt(80) })).max(60),
   schedule: z.array(z.object({ id, label: txt(80), amount: amt, due: txt(10) })).max(12),
 }).partial()
 export const paymentSchema = z.object({ amount: z.coerce.number().positive('Enter an amount').max(1e10), mode: s(40), account: txt(80), reference: txt(80), paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: txt(300) })
@@ -105,3 +106,6 @@ export const mailSchema = z.object({
   to: z.array(z.string().trim().email('Check the email address.')).min(1, 'Add an email address.').max(5), subject: s(200).min(1, 'Add a subject.'), html: z.string().min(1).max(200000), text: z.string().max(40000), label: txt(80),
   files: z.array(z.object({ name: s(120).min(1), data: z.string().max(6e6).regex(/^[A-Za-z0-9+/=]*$/) })).max(3).default([]),
 })
+
+export const textsSchema = z.object({ texts: z.array(z.object({ id, name: s(80).min(1), use: z.enum(['lead', 'quote', 'pay', 'trip', 'after']), on: z.boolean(), en: s(2000).min(1), hi: s(2000) })).max(120) })
+export const plansSchema = z.object({ plans: z.array(z.object({ id: z.enum(['lead', 'quote', 'booking']), on: z.boolean(), steps: z.array(z.object({ id, days: int(-365, 730), type: z.enum(['call', 'whatsapp', 'email']), text: txt(60), title: s(120).min(1), from: z.enum(['due', 'start', 'end']).optional() })).max(20) })).max(3) })

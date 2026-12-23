@@ -72,3 +72,5 @@ export function ago(d?: string | null) {
   return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 export const clock = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+/** A later time: some hours from now, or a clock hour some days ahead. */
+export const soon = (h: number, day = 0) => { const d = new Date(); if (day) { d.setDate(d.getDate() + day); d.setHours(h, 0, 0, 0) } else d.setHours(d.getHours() + h); return d }
