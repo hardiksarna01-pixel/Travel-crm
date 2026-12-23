@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { insert, setClause, Where, type Q, type Row } from './db'
+import { insert, insertAll, setClause, Where, type Q, type Row } from './db'
 import { audit, body, can, canBrand, fail, getLead, log, need, needBrand, router, scope } from './ctx'
 import { leadFields, leadNew, taskSchema } from './schemas'
 import { STAGE_LABEL, type Me } from '../shared/types'
@@ -78,15 +78,17 @@ leads.get('/states', async (c) => {
   return c.json({ states: rows })
 })
 
-const cell = (v: unknown) => { let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v); if (/^[=+\-@\t]/.test(s) && !/^\+?[\d\s-]+$/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s }
-leads.get('/export', async (c) => {
+/** Rows for a download. The browser turns them into Excel, CSV or contacts, so a long list never hits the size limit of one response. */
+leads.post('/export', async (c) => {
   need(c, 'leads.export')
-  const w = filters(c.get('me'), c.req.query())
-  const { rows } = await c.get('db').query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, st.state, l.priority, l.source, l.utm_campaign, u.name AS owner, l.value, l.lost_reason, l.message, l.created_at
-    FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${STATE} ${w.sql} ORDER BY l.created_at DESC LIMIT 20000`, w.params)
-  await audit(c, 'Exported leads', `${rows.length} leads`)
-  const head = ['ref', 'website', 'name', 'phone', 'email', 'city', 'destination', 'service', 'travel_date', 'nights', 'adults', 'children', 'budget', 'status', 'state', 'priority', 'source', 'utm_campaign', 'owner', 'value', 'lost_reason', 'message', 'created_at']
-  return c.body('\ufeff' + [head.join(','), ...rows.map((r) => head.map((h) => cell(r[h])).join(','))].join('\r\n'), 200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="leads.csv"' })
+  const d = await body(c, z.object({ filters: z.record(z.string(), z.string().max(200)).default({}), ids: z.array(z.string()).max(2000).optional(), layout: z.string().max(40).default(''), after: z.number().int().min(0).default(0) }))
+  const w = filters(c.get('me'), d.filters), db = c.get('db')
+  if (d.ids) w.and(`l.id = ANY(${w.p(d.ids)})`)
+  if (!d.after) { const n = (await db.query(`SELECT count(*)::int AS n FROM leads l ${STATE} ${w.sql}`, w.params)).rows[0].n; await audit(c, 'Exported leads', `${n} leads${d.layout ? `, ${d.layout}` : ''}`) }
+  if (d.after) w.and(`l.ref < ${w.p(d.after)}`)
+  const { rows } = await db.query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.phone_norm, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, st.state, st.due, l.priority, l.source, l.utm_source, l.utm_medium, l.utm_campaign, l.page_url, COALESCE(u.name, '') AS owner, COALESCE(u.email, '') AS owner_email, l.value, l.lost_reason, l.message, l.created_at
+    FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${STATE} ${w.sql} ORDER BY l.ref DESC LIMIT 4000`, w.params)
+  return c.json({ rows, more: rows.length === 4000 })
 })
 
 leads.get('/check', async (c) => {
@@ -107,23 +109,74 @@ leads.post('/', async (c) => {
   return c.json(row)
 })
 
+const importRow = leadFields.omit({ brand_id: true, owner_id: true }).extend({ name: z.string().trim().min(1).max(120), brand_id: z.string(), owner_id: z.string().nullable(), created_at: z.string().datetime().optional() })
 leads.post('/import', async (c) => {
   need(c, 'leads.import')
-  const d = await body(c, z.object({ brand_id: z.string(), owner_id: z.string().nullable(), rows: z.array(leadFields).max(2000) })), me = c.get('me')
-  needBrand(c, d.brand_id); await needOwner(c.get('db'), d.owner_id, d.brand_id)
-  let added = 0, skipped = 0
-  await c.get('db').tx(async (q) => {
-    const known = new Set((await q.query('SELECT phone_norm FROM leads WHERE brand_id = $1', [d.brand_id])).rows.map((r) => r.phone_norm))
-    for (const r of d.rows) {
-      const norm = phoneDigits(r.phone || '')
-      if (!r.name || (norm && known.has(norm))) { skipped++; continue }
-      if (norm) known.add(norm)
-      const l = await insert(q, 'leads', { source: 'Import', ...r, id: uid(), brand_id: d.brand_id, owner_id: d.owner_id, phone_norm: norm })
-      await log(q, l.id, me.id, 'created', 'Imported from CSV'); added++
+  const d = await body(c, z.object({ import_id: z.string().max(40).optional(), name: z.string().trim().max(200).default('Leads'), source: z.string().trim().max(40).default('Import'), share: z.boolean().default(false), duplicates: z.enum(['fill', 'skip', 'add']).default('fill'), rows: z.array(importRow).min(1).max(500) }))
+  const me = c.get('me'), db = c.get('db'), brands = [...new Set(d.rows.map((r) => r.brand_id))]
+  for (const b of brands) { needBrand(c, b); for (const o of new Set(d.rows.filter((r) => r.brand_id === b).map((r) => r.owner_id))) { if (o !== me.id && o && !can(me, 'leads.assign')) fail(403, 'Only managers can assign leads to someone else.'); await needOwner(db, o, b) } }
+  const results: { r: 'added' | 'filled' | 'skipped'; id?: string; ref?: number; name?: string }[] = []
+  const id = await db.tx(async (q) => {
+    if (d.import_id && !(await q.query('SELECT 1 FROM imports WHERE id = $1 AND user_id = $2 AND undone_at IS NULL', [d.import_id, me.id])).rows[0]) fail(404, 'This import was undone or belongs to someone else.')
+    const imp = d.import_id || (await insert(q, 'imports', { id: uid(), kind: 'leads', name: d.name || 'Leads', user_id: me.id })).id
+    // Turn-taking starts from whoever has waited longest, then goes round in order.
+    const turns = new Map<string, (string | null)[]>()
+    if (d.share) for (const b of brands) {
+      const ids = (await q.query('SELECT data FROM brands WHERE id = $1', [b])).rows[0]?.data.assign_user_ids || [], team = (await q.query('SELECT u.id FROM users u WHERE u.id = ANY($1) AND u.active AND (u.all_brands OR $2 = ANY(u.brand_ids)) ORDER BY (SELECT max(created_at) FROM leads l WHERE l.brand_id = $2 AND l.owner_id = u.id) NULLS FIRST, u.name', [ids, b])).rows.map((r) => r.id)
+      turns.set(b, team)
     }
-    await audit(c, 'Imported leads', `${added} added, ${skipped} skipped`, q)
+    const phones = d.rows.map((r) => phoneDigits(r.phone || '')).filter(Boolean), mails = d.rows.map((r) => (r.email || '').toLowerCase()).filter(Boolean), seen = new Map<string, Row>()
+    const key = (b: string, x: string) => `${b}|${x}`
+    for (const l of (await q.query(`SELECT * FROM leads WHERE brand_id = ANY($1) AND ((phone_norm <> '' AND phone_norm = ANY($2)) OR (email <> '' AND lower(email) = ANY($3))) ORDER BY created_at`, [brands, phones, mails])).rows) { if (l.phone_norm) seen.set(key(l.brand_id, l.phone_norm), l); if (l.email) seen.set(key(l.brand_id, l.email.toLowerCase()), l) }
+    // An existing lead is named only to people who may open it.
+    const who = (l: Row) => !l.fresh && (can(me, 'leads.view_all') || l.owner_id === me.id) ? { id: l.id, ref: l.ref, name: l.name } : {}
+    const add: Row[] = [], acts: Row[] = [], note = (lead_id: string, type: string, text: string) => acts.push({ id: uid(), lead_id, user_id: me.id, type, body: text })
+    for (const r of d.rows) {
+      const phone = phoneDigits(r.phone || ''), mail = (r.email || '').toLowerCase(), old = d.duplicates === 'add' ? undefined : (phone && seen.get(key(r.brand_id, phone))) || (mail && seen.get(key(r.brand_id, mail))) || undefined
+      if (old) {
+        const fill: Row = {}
+        if (d.duplicates === 'fill') for (const k of ['phone', 'email', 'city', 'destination', 'travel_date', 'nights', 'budget', 'utm_source', 'utm_medium', 'utm_campaign', 'page_url'] as const) if (r[k] && !old[k]) fill[k] = r[k]
+        if (d.duplicates === 'fill' && r.name && /^(name not given|website visitor)$/i.test(old.name) && !/^name not given$/i.test(r.name)) fill.name = r.name
+        if (fill.phone) fill.phone_norm = phone
+        const more = d.duplicates === 'fill' && r.message && !String(old.message).includes(r.message) ? r.message : ''
+        if (!old.fresh && (Object.keys(fill).length || more)) {
+          if (Object.keys(fill).length) { const w = new Where(), set = setClause(w, fill, [...EDITABLE, 'utm_source', 'utm_medium', 'utm_campaign', 'page_url']); await q.query(`UPDATE leads SET ${set.join(', ')}, updated_at = now() WHERE id = ${w.p(old.id)}`, w.params); Object.assign(old, fill) }
+          note(old.id, 'note', [`Details added from ${d.name}`, more].filter(Boolean).join('\n')); results.push({ r: 'filled', ...who(old) })
+        } else results.push({ r: 'skipped', ...who(old) })
+        continue
+      }
+      const at = r.created_at && +new Date(r.created_at) <= Date.now() + 6e4 ? r.created_at : new Date().toISOString(), team = d.share ? turns.get(r.brand_id) : undefined, owner = r.owner_id ?? (team?.length ? team[0] : null)
+      if (team?.length && !r.owner_id) team.push(team.shift()!)
+      const status = r.status || 'new', l: Row = {
+        id: uid(), brand_id: r.brand_id, name: r.name, phone: r.phone || '', phone_norm: phone, email: r.email || '', city: r.city || '', destination: r.destination || '', travel_date: r.travel_date || null, service: r.service || 'package', nights: r.nights ?? null, adults: r.adults ?? 2, children: r.children ?? 0, budget: r.budget ?? null,
+        status, priority: r.priority || 'warm', source: r.source || d.source || 'Import', message: r.message || '', owner_id: owner, lost_reason: status === 'lost' ? r.lost_reason || '' : '', value: r.value ?? 0, utm_source: r.utm_source || '', utm_medium: r.utm_medium || '', utm_campaign: r.utm_campaign || '', page_url: r.page_url || '',
+        created_at: at, last_activity_at: at, closed_at: status === 'won' || status === 'lost' ? at : null, import_id: imp,
+      }
+      add.push(l); note(l.id, 'created', `Imported from ${d.name}`); results.push({ r: 'added', id: l.id })
+      if (phone) seen.set(key(r.brand_id, phone), { ...l, fresh: true }); if (mail) seen.set(key(r.brand_id, mail), { ...l, fresh: true })
+    }
+    await insertAll(q, 'leads', add); await insertAll(q, 'activities', acts)
+    const n = (k: string) => results.filter((x) => x.r === k).length
+    await q.query('UPDATE imports SET added = added + $2, updated = updated + $3, skipped = skipped + $4 WHERE id = $1', [imp, n('added'), n('filled'), n('skipped')])
+    if (!d.import_id) await audit(c, 'Imported leads', d.name, q)
+    return imp as string
   })
-  return c.json({ added, skipped })
+  return c.json({ import_id: id, results })
+})
+leads.get('/imports', async (c) => {
+  need(c, 'leads.import'); const me = c.get('me')
+  return c.json((await c.get('db').query(`SELECT i.*, u.name AS user_name, (SELECT count(*)::int FROM leads l WHERE l.import_id = i.id) AS here FROM imports i LEFT JOIN users u ON u.id = i.user_id WHERE i.kind = 'leads' AND ($1 OR i.user_id = $2) ORDER BY i.created_at DESC LIMIT 20`, [can(me, 'leads.view_all') && me.all_brands, me.id])).rows)
+})
+/** Takes back an import. Leads someone has already worked on stay. */
+leads.delete('/imports/:id', async (c) => {
+  need(c, 'leads.import'); const me = c.get('me'), id = c.req.param('id')
+  return c.json(await c.get('db').tx(async (q) => {
+    const i = (await q.query(`SELECT * FROM imports WHERE id = $1 AND kind = 'leads'`, [id])).rows[0]; if (!i || (i.user_id !== me.id && !can(me, 'leads.delete'))) fail(404, 'This import does not exist, or someone else made it.')
+    const out = await q.query(`DELETE FROM leads l WHERE l.import_id = $1 AND NOT EXISTS (SELECT 1 FROM activities a WHERE a.lead_id = l.id AND a.type <> 'created') AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.lead_id = l.id) AND NOT EXISTS (SELECT 1 FROM itineraries x WHERE x.lead_id = l.id) AND NOT EXISTS (SELECT 1 FROM bookings b WHERE b.lead_id = l.id) RETURNING l.id`, [id])
+    const kept = (await q.query('SELECT count(*)::int AS n FROM leads WHERE import_id = $1', [id])).rows[0].n
+    await q.query('UPDATE imports SET undone_at = now() WHERE id = $1', [id]); await audit(c, 'Took back an import', `${i.name}: ${out.rows.length} leads removed, ${kept} kept`, q)
+    return { removed: out.rows.length, kept }
+  }))
 })
 
 async function applyPatch(q: Q, me: Me, lead: Row, d: Row) {

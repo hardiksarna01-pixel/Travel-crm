@@ -95,7 +95,7 @@ export async function loadSample(q: Q, adminId: string) {
         await insert(q, 'bookings', { id: bid, lead_id: id, itinerary_id: iid, brand_id: b.id, owner_id: owner, customer: nm, phone, destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, cost: Math.round(total * .82), is_sample: true, created_at: last,
           schedule: JSON.stringify([{ id: uid(), label: 'Advance', amount: Math.round(total * .3), due: last.toISOString().slice(0, 10) }, { id: uid(), label: 'Balance', amount: total - Math.round(total * .3), due: addDays(travel, -7) }]) })
         if (back) done.push({ id: bid, lead_id: id, itinerary_id: iid, brand: b, customer: nm, phone, email: '', destination: dest, start_date: travel, end_date: addDays(travel, d.nights), total, paid, owner, doc, city: '' })
-        await insert(q, 'payments', { id: uid(), booking_id: bid, amount: paid, mode: pick(['UPI', 'Bank transfer', 'Card']), paid_at: last.toISOString().slice(0, 10), user_id: owner })
+        if (back || r() > .4) await insert(q, 'payments', { id: uid(), booking_id: bid, amount: paid, mode: pick(['UPI', 'Bank transfer', 'Card']), paid_at: last.toISOString().slice(0, 10), user_id: owner })
       }
     }
   }

@@ -77,7 +77,7 @@ describe('leads', () => {
     expect((await agent.post('/leads', { brand_id: brands[1].id, name: 'x' })).status).toBe(403)
     expect((await agent.patch(`/leads/${l.id}`, { owner_id: otherId })).status).toBe(403)
     expect((await admin.patch(`/leads/${l.id}`, { owner_id: otherId })).status).toBe(400) // no access to that website
-    expect((await agent.del(`/leads/${l.id}`)).status).toBe(403); expect((await agent.get('/leads/export')).status).toBe(403)
+    expect((await agent.del(`/leads/${l.id}`)).status).toBe(403); expect((await agent.post('/leads/export')).status).toBe(403)
     expect((await agent.get('/leads?q=98765')).body.total).toBe(1); expect((await agent.get('/leads?view=board')).body.counts.new.n).toBe(1)
     await agent.post(`/leads/${l.id}/activities`, { type: 'call', body: 'Spoke' })
     const d = (await agent.get(`/leads/${l.id}`)).body; expect(d.lead.status).toBe('contacted'); expect(d.lead.first_response_at).toBeTruthy()
@@ -101,9 +101,21 @@ describe('leads', () => {
     expect(normaliseLead({ 'your-name': 'D', 'your-phone': '2', 'your-message': 'hi', travel_date: '05/02/2027' })).toMatchObject({ name: 'D', phone: '2', message: 'hi', travel_date: '2027-02-05', source: 'Website' })
     expect(normaliseLead({ phone: '1', utm_source: 'google', utm_medium: 'organic' }).source).toBe('Website')
   })
-  it('imports CSV rows and exports safely', async () => {
-    const r = await admin.post('/leads/import', { brand_id: brands[1].id, owner_id: null, rows: [{ name: '=HYPERLINK(1)', phone: '8000000001' }, { name: 'Dup', phone: '8000000001' }] }); expect(r.body).toEqual({ added: 1, skipped: 1 })
-    expect((await admin.get('/leads/export')).body).toContain("'=HYPERLINK")
+  it('imports in bulk, fills in known leads, shares the rest and can be taken back', async () => {
+    const [A, B] = brands, imp = (rows: any[], x = {}) => admin.post('/leads/import', { name: 'Zoho CRM', rows: rows.map((r) => ({ brand_id: B.id, owner_id: null, ...r })), ...x })
+    const old = (await admin.post('/leads', { brand_id: B.id, name: 'Known guest', phone: '8000000009' })).body, count = async () => (await admin.post('/leads/export')).body.rows.length, before = await count()
+    const r = await imp([{ name: '=HYPERLINK(1)', phone: '8000000001', status: 'won', created_at: '2025-03-01T10:00:00.000Z' }, { name: 'Dup', phone: '+91 80000 00001' }, { name: 'K', phone: '8000000009', email: 'k@example.com', message: 'Wants a pool' }, { name: 'Other site', phone: '8000000001', brand_id: A.id }, { name: 'No contact' }])
+    expect(r.body.results.map((x: any) => x.r)).toEqual(['added', 'skipped', 'filled', 'added', 'added'])
+    const known = (await admin.get(`/leads/${old.id}`)).body; expect(JSON.stringify(known)).toContain('Wants a pool'); expect((known.lead || known)).toMatchObject({ name: 'Known guest', email: 'k@example.com' })
+    const row = (await admin.post('/leads/export')).body.rows.find((x: any) => x.name === '=HYPERLINK(1)'); expect(row.created_at).toBe('2025-03-01T10:00:00.000Z'); expect(row).toMatchObject({ status: 'won', source: 'Import', website: B.name })
+    expect((await admin.post('/leads/export', { ids: [old.id] })).body.rows).toHaveLength(1)
+    expect((await imp([{ name: 'x', phone: '8000000001' }], { duplicates: 'add', import_id: r.body.import_id })).body.results[0].r).toBe('added')
+    const worked = r.body.results[4].id; await admin.post(`/leads/${worked}/activities`, { type: 'call', body: 'Spoke' })
+    expect((await agent.del(`/leads/imports/${r.body.import_id}`)).status).toBe(403)
+    expect((await admin.del(`/leads/imports/${r.body.import_id}`)).body).toEqual({ removed: 3, kept: 1 }); expect(await count()).toBe(before + 1)
+    expect((await imp([{ name: 'late', phone: '8000000077' }], { import_id: r.body.import_id })).status).toBe(404)
+    await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'round_robin', assign_user_ids: [otherId] }); expect((await imp([{ name: 'Shared', phone: '8000000055' }], { share: true })).status).toBe(200)
+    expect((await other.get('/leads?q=8000000055')).body.total).toBe(1); await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'manual', assign_user_ids: [] })
   })
 })
 

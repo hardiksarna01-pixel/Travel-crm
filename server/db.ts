@@ -42,7 +42,9 @@ const MIGRATIONS: string[] = [
     utm_source text NOT NULL DEFAULT '', utm_medium text NOT NULL DEFAULT '', utm_campaign text NOT NULL DEFAULT '', page_url text NOT NULL DEFAULT '', message text NOT NULL DEFAULT '',
     owner_id text REFERENCES users(id) ON DELETE SET NULL, lost_reason text NOT NULL DEFAULT '', value double precision NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), last_activity_at timestamptz NOT NULL DEFAULT now(),
-    first_response_at timestamptz, closed_at timestamptz, is_sample boolean NOT NULL DEFAULT false);
+    first_response_at timestamptz, closed_at timestamptz, import_id text, is_sample boolean NOT NULL DEFAULT false);
+  CREATE TABLE imports (id text PRIMARY KEY, kind text NOT NULL, name text NOT NULL, added int NOT NULL DEFAULT 0, updated int NOT NULL DEFAULT 0, skipped int NOT NULL DEFAULT 0, user_id text REFERENCES users(id) ON DELETE SET NULL, undone_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  CREATE INDEX leads_import ON leads(import_id) WHERE import_id IS NOT NULL;
   CREATE INDEX leads_brand ON leads(brand_id, created_at DESC); CREATE INDEX leads_owner ON leads(owner_id, status); CREATE INDEX leads_phone ON leads(phone_norm); CREATE INDEX leads_created ON leads(created_at);
   CREATE TABLE activities (id text PRIMARY KEY, lead_id text NOT NULL REFERENCES leads(id) ON DELETE CASCADE, user_id text REFERENCES users(id) ON DELETE SET NULL, type text NOT NULL, body text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
   CREATE INDEX activities_lead ON activities(lead_id, created_at DESC); CREATE INDEX activities_time ON activities(created_at DESC);
@@ -86,6 +88,13 @@ export async function migrate(db: Db) {
     for (let i = cur; i < MIGRATIONS.length; i++) for (const s of MIGRATIONS[i].split(/;\s*(?:\n|$|(?=CREATE))/)) if (s.trim()) await q.query(s)
     await q.query('DELETE FROM schema_version'); await q.query('INSERT INTO schema_version VALUES ($1)', [MIGRATIONS.length])
   })
+}
+
+/** Many rows in one statement. Columns left out keep their defaults, so every row must have the same keys. */
+export async function insertAll(q: Q, table: string, rows: Row[]) {
+  if (!rows.length) return
+  const k = Object.keys(rows[0]).join(',')
+  await q.query(`INSERT INTO ${table} (${k}) SELECT ${k} FROM jsonb_populate_recordset(null::${table}, $1::jsonb)`, [JSON.stringify(rows)])
 }
 
 /** Collects parameters so every value reaches Postgres as a bound parameter. */

@@ -92,7 +92,7 @@ export function Tag({ b, full, sm }: { b?: Brand; full?: boolean; sm?: boolean }
 const TONES = ['#F9D9E4', '#FFE4B8', '#CFEAE5', '#DDEBCB', '#E5DBF0', '#FBD8C6']
 export function Avatar({ name, size = 28 }: { name: string; size?: number }) {
   const h = [...name].reduce((a, c) => a + c.charCodeAt(0), 0)
-  return <span aria-hidden className="inline-grid place-items-center rounded-full font-head font-[650] text-ink shrink-0" style={{ width: size, height: size, fontSize: size * .4, background: name === 'Unassigned' ? '#F1E6DB' : TONES[h % TONES.length] }}>{name === 'Unassigned' ? '–' : name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
+  return <span aria-hidden className="inline-grid place-items-center rounded-full font-head font-[650] text-ink shrink-0" style={{ width: size, height: size, fontSize: size * .4, background: name === 'Unassigned' ? '#F1E6DB' : TONES[h % TONES.length] }}>{name === 'Unassigned' ? '–' : name.split(/\s+/).filter((w) => /^\p{L}/u.test(w)).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>
 }
 const STAGE_STYLE: Record<string, string> = { new: 'bg-gold-t text-gold2', contacted: 'bg-[#e8eff8] text-[#285480]', quoted: 'bg-[#f1e9fa] text-[#65408f]', negotiation: 'bg-teal-t text-teal', won: 'bg-leaf-t text-leaf', lost: 'bg-[#f1ebe6] text-ink2' }
 export const StageChip = ({ s, label }: { s: string; label: string }) => <span className={`chip ${STAGE_STYLE[s] || STAGE_STYLE.lost}`}>{label}</span>

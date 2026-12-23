@@ -50,12 +50,13 @@ export default function Combine() {
     const base = emptyDoc(b, settings); if (lead) Object.assign(base, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '', destination: lead.destination })
     return combine(loaded.map((x) => ({ doc: x.doc })), base, files)
   }, [stamp, b?.id, lead?.id, files]) // eslint-disable-line react-hooks/exhaustive-deps
-  const main = loaded.find((x) => x.doc.kind === 'package') || loaded[0], look = (theme || main?.theme || b?.theme || 'essential') as ThemeKey, sensors = useDragSensors()
+  const rows = shelf.data?.itineraries || [], main = loaded.find((x) => x.doc.kind === 'package') || loaded[0], look = (theme || main?.theme || b?.theme || 'essential') as ThemeKey, sensors = useDragSensors()
   useEffect(() => { const bad = full.findIndex((x) => x.isError); if (bad >= 0) { oops(full[bad].error); setIds((l) => l.filter((_, i) => i !== bad)) } }, [full.map((x) => x.status).join()]) // eslint-disable-line react-hooks/exhaustive-deps
-  const add = (id: string, at = ids.length) => setIds((l) => (l.includes(id) || l.length >= 12 ? l : [...l.slice(0, at), id, ...l.slice(at)]))
+  // A complete package goes to the top, since it leads the itinerary.
+  const add = (id: string, at = rows.find((r) => r.id === id)?.kind === 'package' ? 0 : ids.length) => setIds((l) => (l.includes(id) || l.length >= 12 ? l : [...l.slice(0, at), id, ...l.slice(at)]))
   const end = (e: DragEndEvent) => {
     setHeld(null); if (!e.over) return; const a = String(e.active.id), o = String(e.over.id)
-    if (a.startsWith('shelf:')) { const at = ids.indexOf(o); return add(a.slice(6), at < 0 ? ids.length : at) }
+    if (a.startsWith('shelf:')) { const at = ids.indexOf(o); return add(a.slice(6), at < 0 ? undefined : at) }
     if (a !== o && ids.includes(o)) setIds((l) => arrayMove(l, l.indexOf(a), l.indexOf(o)))
   }
   const create = async () => {
@@ -65,7 +66,7 @@ export default function Combine() {
       qc.invalidateQueries({ queryKey: ['itineraries'] }); qc.invalidateQueries({ queryKey: ['lead'] }); if (r.checks.length) setChecks({ id: r.id, list: r.checks }); else nav(`/itineraries/${r.id}`)
     } catch (e) { oops(e) } finally { setBusy(false) }
   }
-  const doc = made?.doc, sum = doc ? quoteTotal(doc) : 0, first = doc?.options.find((o) => priceOption(doc, o).total === sum) || doc?.options[0], rows = shelf.data?.itineraries || []
+  const doc = made?.doc, sum = doc ? quoteTotal(doc) : 0, first = doc?.options.find((o) => priceOption(doc, o).total === sum) || doc?.options[0]
   return (
     <Page title="Combine into one itinerary" back={leadId ? [`/leads/${leadId}`, lead?.name || 'Lead'] : ['/itineraries', 'Itineraries']} sub="Drag quotes to the right. Drop tickets and PDFs from your computer there too.">
       <DndContext sensors={sensors} collisionDetection={hit} onDragStart={(e) => setHeld((e.active.data.current?.row as ItinRow) || null)} onDragCancel={() => setHeld(null)} onDragEnd={end}>

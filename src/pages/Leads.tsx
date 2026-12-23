@@ -9,7 +9,7 @@ import { KIND_KEYS, KINDS } from '../../shared/kinds'
 import { api, qs } from '../lib/api'
 import { ago, oops, toast, useApp, useDebounced } from '../lib/app'
 import { Avatar, Btn, confirmBox, Empty, ErrorCard, StateChip, Modal, Page, Seg, Skel, STAGE_DOT, Tag } from '../ui/kit'
-import { ImportLeads } from '../ui/ImportLeads'
+import { ExportLeads } from '../ui/ExportLeads'
 
 type Board = { counts: Partial<Record<Stage, { n: number; value: number }>>; leads: Lead[] }
 
@@ -49,7 +49,7 @@ export default function Leads() {
   const board = useQuery({ queryKey: ['leads', 'board', f], enabled: view === 'board', queryFn: () => api.get<Board>(`/leads${qs({ ...f, view: 'board' })}`), placeholderData: (p) => p })
   const tf = { ...f, status, sort: sp.get('sort') || 'created', page }, table = useQuery({ queryKey: ['leads', 'table', tf], enabled: view === 'table', queryFn: () => api.get<{ total: number; size: number; leads: Lead[] }>(`/leads${qs(tf)}`), placeholderData: (p) => p })
   const counts = useQuery({ queryKey: ['leads', 'states', { ...f, state: '' }], queryFn: () => api.get<{ states: StateSum[] }>(`/leads/states${qs({ ...f, state: '' })}`), placeholderData: (p) => p }).data?.states
-  const [sel, setSel] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Lead | null>(null), [lost, setLost] = useState<string[] | null>(null), [imp, setImp] = useState(false)
+  const [sel, setSel] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Lead | null>(null), [lost, setLost] = useState<string[] | null>(null), [out, setOut] = useState<'list' | 'picked' | null>(null)
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }), useSensor(KeyboardSensor, { keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] } }))
   const byStage = useMemo(() => { const m: Record<string, Lead[]> = {}; for (const l of board.data?.leads || []) (m[l.status] ||= []).push(l); return m }, [board.data])
   const bulk = async (ids: string[], body: object, msg: string) => { try { await api.post('/leads/bulk', { ids, ...body }); toast(msg); setSel(new Set()) } catch (e) { oops(e) } finally { for (const k of ['leads', 'dashboard']) qc.invalidateQueries({ queryKey: [k] }) } }
@@ -61,10 +61,10 @@ export default function Leads() {
   const end = (e: DragEndEvent) => { setDrag(null); const l = board.data?.leads.find((x) => x.id === e.active.id); if (l && e.over && e.over.id !== l.status) move([l.id], e.over.id as Stage) }
   const rows = table.data?.leads || [], filtered = f.owner || f.source || f.service || f.state || f.from || f.to || status || q, team = users.filter((u) => u.active)
   const sel1 = 'field field-sm !w-auto'
-  const empty = <Empty art="taj" title={filtered ? 'No leads match these filters' : 'No leads yet'} text={filtered ? 'Try removing a filter or searching for something else.' : 'Add a lead by hand, import a CSV, or connect your website forms from Admin, Websites.'} action={filtered ? <Btn onClick={() => { setText(''); setSp({}) }}>Clear filters</Btn> : undefined} />
+  const empty = <Empty art="taj" title={filtered ? 'No leads match these filters' : 'No leads yet'} text={filtered ? 'Try removing a filter or searching for something else.' : 'Add a lead by hand, import a file, or connect your website forms from Admin, Websites.'} action={filtered ? <Btn onClick={() => { setText(''); setSp({}) }}>Clear filters</Btn> : undefined} />
   return (
     <Page title="Leads" actions={<>
-      {can('leads.import') && <Btn icon={<FileUp size={17} />} onClick={() => setImp(true)}>Import</Btn>}{can('leads.export') && <a className="btn btn-s" href={`/api/leads/export${qs({ ...f, status })}`}><Download size={17} />Export</a>}
+      {can('leads.import') && <Btn icon={<FileUp size={17} />} onClick={() => nav('/leads/import')}>Import</Btn>}{can('leads.export') && <Btn icon={<Download size={17} />} onClick={() => setOut('list')}>Export</Btn>}
       <Seg label="View" value={view} onChange={(v) => { localStorage.setItem('crm.leads', v); put({ view: v, status: '' }) }} items={[['board', <><Columns3 size={16} />Board</>], ['table', <><List size={16} />Table</>]]} /></>}>
       <div role="group" aria-label="Lead status" className="flex gap-1.5 scroll-x pb-1 mb-3 -mx-4 px-4 md:mx-0 md:px-0">{([['', 'All', 'Every lead'], ...LEAD_STATES] as const).map(([k, name, hint]) => { const on = k ? f.state.split(',').includes(k) : !f.state, n = k ? counts?.find((x) => x.k === k)?.n || 0 : counts?.reduce((s, x) => s + x.n, 0); return <button key={k} type="button" title={hint} aria-pressed={on} onClick={() => { setSel(new Set()); put({ state: k, view }) }} className={`h-9 px-3.5 rounded-full border text-[14.5px] font-medium whitespace-nowrap inline-flex items-center gap-2 shrink-0 ${on ? 'bg-jamun border-jamun text-white' : 'bg-card border-line2 text-ink2 hover:border-jamun'}`}>{name}<span className={`num font-normal ${on ? '' : 'text-ink3'}`}>{n ?? ''}</span></button> })}</div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -86,6 +86,7 @@ export default function Leads() {
           <select aria-label="Move to stage" className={sel1} value="" onChange={(e) => move([...sel], e.target.value as Stage)}><option value="" disabled>Move to stage</option>{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>
           <select aria-label="Mark as" className={sel1} value="" onChange={(e) => bulk([...sel], { patch: { priority: e.target.value } }, `Marked ${e.target.value}`)}><option value="" disabled>Mark as</option><option value="hot">Hot</option><option value="warm">Warm</option><option value="cold">Cold</option></select>
           {can('leads.assign') && <select aria-label="Assign to" className={sel1} value="" onChange={(e) => bulk([...sel], { patch: { owner_id: e.target.value === '-' ? null : e.target.value } }, 'Leads reassigned')}><option value="" disabled>Assign to</option><option value="-">Unassigned</option>{team.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
+          {can('leads.export') && <Btn sm icon={<Download size={15} />} onClick={() => setOut('picked')}>Export</Btn>}
           {can('leads.delete') && <Btn sm icon={<Trash2 size={15} />} onClick={async () => { if (await confirmBox(`Delete ${sel.size} leads?`, 'Their notes and follow-ups are deleted too. Itineraries and bookings are kept. This cannot be undone.')) bulk([...sel], { remove: true }, 'Leads deleted') }}>Delete</Btn>}<Btn sm kind="g" onClick={() => setSel(new Set())}>Cancel</Btn></div>}
         <div className="card overflow-hidden hidden md:block"><div className="scroll-x"><table className="w-full"><thead className="bg-sand border-b border-line"><tr>
           {can('leads.edit') && <th className="pl-4 w-8"><input type="checkbox" aria-label="Select all on this page" className="accent-jamun w-4 h-4 align-middle" checked={sel.size > 0 && rows.every((l) => sel.has(l.id))} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((l) => l.id)) : new Set())} /></th>}
@@ -98,7 +99,7 @@ export default function Leads() {
         <div className="md:hidden grid gap-2.5">{rows.map((l) => <article key={l.id} className="card p-3.5"><Link to={`/leads/${l.id}`} className="block"><div className="flex items-center gap-2"><Tag b={brand(l.brand_id)} /><b className="font-medium grow truncate">{l.name}</b><StateChip s={l.state} /></div><p className="text-ink2 mt-1">{l.destination || 'No destination yet'}, {pax(l.adults, l.children)}</p></Link><div className="flex items-center gap-2 mt-2 text-[14px] text-ink3"><span>{(l.state === 'part' || l.state === 'about') && l.due ? `${moneyShort(l.due)} due` : STAGE_LABEL[l.status]}</span>{l.travel_date && <span className="inline-flex items-center gap-1"><CalendarDays size={14} />{fmtDate(l.travel_date, { year: false })}</span>}<span className="ml-auto flex">{l.phone && <><a aria-label={`Call ${l.name}`} className="btn btn-g btn-i" href={`tel:+${phoneDigits(l.phone)}`}><Phone size={18} /></a><a aria-label={`WhatsApp ${l.name}`} className="btn btn-g btn-i !text-[#157347]" href={`https://wa.me/${phoneDigits(l.phone)}`} target="_blank" rel="noreferrer"><MessageCircle size={18} /></a></>}</span></div></article>)}</div>
         <div className="flex items-center justify-between mt-4 text-ink2"><span>{num((page - 1) * table.data.size + 1)} to {num(Math.min(table.data.total, page * table.data.size))} of {num(table.data.total)}</span><span className="flex gap-2"><Btn sm disabled={page < 2} onClick={() => put({ page: String(page - 1) })}>Previous</Btn><Btn sm disabled={page * table.data.size >= table.data.total} onClick={() => put({ page: String(page + 1) })}>Next</Btn></span></div>
       </>}
-      {lost && <LostBox n={lost.length} onClose={() => setLost(null)} onPick={(r) => { const ids = lost; setLost(null); move(ids, 'lost', r) }} />}{imp && <ImportLeads onClose={() => setImp(false)} />}
+      {lost && <LostBox n={lost.length} onClose={() => setLost(null)} onPick={(r) => { const ids = lost; setLost(null); move(ids, 'lost', r) }} />}{out && <ExportLeads filters={{ ...f, status }} ids={out === 'picked' ? [...sel] : undefined} onClose={() => setOut(null)} />}
     </Page>
   )
 }
