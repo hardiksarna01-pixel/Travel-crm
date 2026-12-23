@@ -2,7 +2,7 @@ import { payText, type PayMethod } from './pay'
 import type { Booking, Brand, ItineraryDoc } from './types'
 import { fmtDate, money, lines, plural } from './format'
 import { departurePrice, priceNote, priceOption, quoteTotal } from './pricing'
-import { asPriced, cabEnd, cabMore, cabRoute, flightMore, flightTitle, flightWhat, guestText, isBrochure, isGroup, KINDS, partOrder, seatText, showsDates, sightMore, span, spanText, visaFacts } from './kinds'
+import { asPriced, cabEnd, cabMore, cabRoute, flightMore, flightTitle, flightWhat, guestText, isBrochure, isGroup, KINDS, nextDay, partOrder, seatText, showsDates, sightMore, span, spanText, visaFacts } from './kinds'
 
 export type WaFormat = 'teaser' | 'daywise' | 'full' | 'price' | 'followup'
 export type WaLang = 'en' | 'hinglish'
@@ -56,7 +56,7 @@ export function waItinerary(full: ItineraryDoc, brand: Pick<Brand, 'name' | 'pho
   }
   const services = (brief: boolean) => {
     for (const p of partOrder(doc)) {
-      if (p === 'flights' && doc.show.flights && doc.flights.length) { gap(); add(b(hi ? flightTitle(doc).replace('Your ', 'Aapki ') : flightTitle(doc))); for (const f of doc.flights) { add(`${e(f.by === 'train' ? '🚆' : f.by === 'bus' ? '🚌' : '✈️')}${f.from} to ${f.to}${f.date ? `, ${fmtDate(f.date, { weekday: true, year: false })}` : ''}`); const t = [flightWhat(f), [f.depart, f.arrive].filter(Boolean).join(' to '), brief ? '' : flightMore(f)].filter(Boolean).join(', '); if (t) add(`   ${t}`) } }
+      if (p === 'flights' && doc.show.flights && doc.flights.length) { gap(); add(b(hi ? flightTitle(doc).replace('Your ', 'Aapki ') : flightTitle(doc))); for (const f of doc.flights) { add(`${e(f.by === 'train' ? '🚆' : f.by === 'bus' ? '🚌' : '✈️')}${f.from} to ${f.to}${f.date ? `, ${fmtDate(f.date, { weekday: true, year: false })}` : ''}`); const t = [flightWhat(f), [f.depart, f.arrive].filter(Boolean).join(' to ') + (nextDay(f) ? (hi ? ' (agle din)' : ' (next day)') : ''), brief ? '' : flightMore(f)].filter(Boolean).join(', '); if (t) add(`   ${t}`) } }
       if (p === 'hotels') hotels()
       if (p === 'cabs' && doc.cabs.length) { gap(); add(b(doc.cabs.length > 1 ? 'Cabs' : 'Cab')); for (const c of doc.cabs) { add(`${e('🚗')}${cabRoute(c)}${c.date ? `, ${fmtDate(c.date, { weekday: true, year: false })}${c.days > 1 ? ` to ${fmtDate(cabEnd(c), { year: false })}` : ''}` : ''}${c.time ? `, ${c.time}` : ''}`, `   ${cabMore(c)}`); if (c.note && !brief) add(`   ${c.note}`) } }
       if (p === 'sights' && doc.sights.length) { gap(); add(b('Activities')); for (const s of doc.sights) { add(`${e('🎟️')}${s.title}${s.date ? `, ${fmtDate(s.date, { weekday: true, year: false })}` : ''}`); if (!brief && sightMore(s)) add(`   ${sightMore(s)}`) } }

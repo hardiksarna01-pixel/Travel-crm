@@ -70,6 +70,8 @@ export const visaFacts = (v: Visa): [string, string][] => ([['Type', v.type], ['
 export const seatText = (d: { seats: number; booked?: number }) => { if (!d.seats) return 'Open'; const n = seatsLeft(d); return n ? `${plural(n, 'seat')} left` : 'Full' }
 export const showsDates = (doc: ItineraryDoc) => isGroup(doc) && !!doc.group?.departures.length && (isBrochure(doc) || !doc.start_date)
 export const flightWhat = (f: Flight) => [f.airline, f.number].filter(Boolean).join(' ')
+/** An evening departure that lands after midnight. */
+export const nextDay = (f: Flight) => !!f.depart && !!f.arrive && f.arrive < f.depart
 export const flightMore = (f: Flight) => [f.cabin, f.stops, f.bag && `Bags: ${f.bag}`].filter(Boolean).join(', ')
 export const cabRoute = (c: Cab) => (c.from && c.to && c.from !== c.to ? `${c.from} to ${c.to}` : c.from || c.to || c.type)
 export const CAB_TYPES = ['Airport transfer', 'One way', 'Round trip', 'Local, 8 hours 80 km', 'Outstation']

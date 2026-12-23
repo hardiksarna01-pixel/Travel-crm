@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { ArrowLeft, X, Loader2, Plus, Star } from 'lucide-react'
 import { LEAD_STATES, STATE_LABEL, type Brand, type LeadState, type SceneKey } from '../../shared/types'
 import { scene } from '../art/scenes'
+import { focus } from '../../shared/photos'
 import { mediaUrl } from '../lib/api'
 
 type Kind = 'p' | 's' | 'g' | 'w' | 'd'
@@ -80,7 +81,7 @@ export function Art({ k, className = '', pos = 'xMidYMid' }: { k: SceneKey; clas
     </svg>
   )
 }
-export const Cover = ({ k, media, className = '' }: { k: SceneKey; media?: string | null; className?: string }) => media ? <img src={mediaUrl(media)} alt="" loading="lazy" className={`object-cover ${className}`} /> : <Art k={k} className={className} />
+export const Cover = ({ k, media, className = '', small }: { k: SceneKey; media?: string | null; className?: string; small?: boolean }) => media ? <img src={mediaUrl(media, small)} alt="" loading="lazy" className={`object-cover ${className}`} style={{ objectPosition: focus(media) }} /> : <Art k={k} className={className} />
 
 /** Luggage tag in the website's own colours: the quickest way to tell 20 sites apart. */
 export function Tag({ b, full, sm }: { b?: Brand; full?: boolean; sm?: boolean }) {

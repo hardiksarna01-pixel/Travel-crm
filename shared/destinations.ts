@@ -13,15 +13,15 @@ export interface Destination {
 export const DESTINATIONS: Destination[] = [
   {
     key: 'dubai', name: 'Dubai', aka: ['uae', 'abu dhabi'], international: true, scene: 'dubai', nights: 4,
-    tagline: 'Desert dunes, sky-high views and old-world souks',
-    intro: 'A well-paced first look at Dubai: the old creek and its souks, the view from Burj Khalifa, an evening in the dunes, and a day in Abu Dhabi. Transfers are arranged throughout, so you only have to turn up.',
+    tagline: 'Old Dubai, Burj Khalifa, a desert evening and Abu Dhabi',
+    intro: 'You see the old creek and its souks, go up Burj Khalifa, spend an evening in the desert and take a day trip to Abu Dhabi. Pick-ups are from your hotel on every day.',
     highlights: ['Burj Khalifa observation deck, level 124', 'Desert safari with BBQ dinner', 'Dhow cruise with buffet dinner', 'Sheikh Zayed Grand Mosque, Abu Dhabi', 'Gold and Spice Souks by abra'],
     arrive: ['Arrival and Marina dhow cruise', 'Dubai', 'Your driver meets you at the airport and takes you to the hotel. In the evening, board a traditional wooden dhow for a buffet dinner as the Marina towers light up.', ['Airport pick-up', 'Dhow cruise at Dubai Marina'], 'd'],
     days: [
       ['Old Dubai and Burj Khalifa', 'Dubai', 'Start in Al Fahidi, cross the creek by abra and walk through the Spice and Gold Souks. After photo stops at Jumeirah Beach and Burj Al Arab, go up Burj Khalifa and stay on for the Dubai Fountain show.', ['Al Fahidi and abra ride', 'Gold and Spice Souks', 'Burj Khalifa level 124', 'Dubai Fountain show'], 'b'],
       ['Desert safari with BBQ dinner', 'Dubai', 'The morning is free for shopping or the pool. In the afternoon a 4x4 collects you for dune bashing, a sunset stop, camel rides and dinner at a desert camp with live shows.', ['Dune bashing in a 4x4', 'Sunset photo stop', 'Camel ride and henna', 'BBQ dinner with live shows'], 'bd'],
       ['Abu Dhabi day trip', 'Dubai', 'Drive to the UAE capital to see the Sheikh Zayed Grand Mosque, the Corniche and Heritage Village, with a photo stop on Yas Island before returning to Dubai.', ['Sheikh Zayed Grand Mosque', 'Corniche drive', 'Heritage Village', 'Yas Island photo stop'], 'b'],
-      ['Museum of the Future and the Palm', 'Dubai', 'Visit the Museum of the Future, then ride the monorail across Palm Jumeirah to Atlantis. The evening is free at The Pointe side of the Palm or at Dubai Mall.', ['Museum of the Future', 'Palm monorail', 'Atlantis photo stop'], 'b'],
+      ['Museum of the Future and the Palm', 'Dubai', 'Visit the Museum of the Future, then ride the monorail across Palm Jumeirah to Atlantis. The evening is free at Palm West Beach or Dubai Mall.', ['Museum of the Future', 'Palm monorail', 'Atlantis photo stop'], 'b'],
       ['Miracle Garden and Global Village', 'Dubai', 'See Miracle Garden in bloom, then spend the evening at Global Village with its country pavilions, food streets and shows. Both are open in the winter season; we plan indoor attractions in summer.', ['Dubai Miracle Garden', 'Global Village'], 'b'],
     ],
     leave: 'After breakfast, check out and transfer to the airport for your flight home.',
@@ -31,8 +31,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'corbett', name: 'Jim Corbett', aka: ['corbet', 'corbett', 'ramnagar', 'dhikala', 'safari'], international: false, scene: 'jungle', nights: 2,
-    tagline: 'Two nights where the Ramganga meets the sal forest',
-    intro: 'Corbett is India’s oldest national park and one of its best chances to see a wild tiger. This plan gives you jeep safaris in different zones, time by the Kosi river, and unhurried evenings at the resort.',
+    tagline: 'Jeep safaris and evenings by the Kosi',
+    intro: 'Corbett became India’s first national park in 1936. You go into the forest by open jeep with a registered naturalist and stay close to the Kosi river near Ramnagar.',
     highlights: ['Open jeep safari with a registered naturalist', 'Riverside walk along the Kosi', 'Garjiya Devi Temple', 'Corbett Museum at Kaladhungi', 'Bonfire evening at the resort'],
     arrive: ['Arrive in the sal forest', 'Jim Corbett', 'Check in at your resort near Ramnagar and settle in over lunch. In the evening, walk to the Kosi river and gather around the bonfire, where the naturalist explains how the safari works.', ['Resort check-in', 'Kosi riverside walk', 'Bonfire evening'], 'ld'],
     days: [
@@ -40,16 +40,16 @@ export const DESTINATIONS: Destination[] = [
       ['Second zone and Corbett Falls', 'Jim Corbett', 'Take a second safari in a different zone to improve your chances. In the afternoon, visit Corbett Falls and the museum in Jim Corbett’s old winter home at Kaladhungi.', ['Jeep safari in a second zone', 'Corbett Falls', 'Corbett Museum, Kaladhungi'], 'bld'],
       ['Day trip to Nainital', 'Jim Corbett', 'Drive up into the hills for a day at Nainital: a boat ride on Naini Lake, Naina Devi Temple and Mall Road, returning to the resort by dinner.', ['Naini Lake boating', 'Naina Devi Temple', 'Mall Road'], 'bd'],
     ],
-    leave: 'Enjoy one last birdsong breakfast, then check out and start your drive home.',
+    leave: 'After breakfast, check out and start your drive home.',
     inc: ['Jeep safari permit, jeep and driver', 'Naturalist guide on safari'],
     exc: ['Camera fees inside the park'],
     notes: ['Original photo ID is required at the gate and must match the permit.', 'Safari zones depend on forest department availability. Most core zones close during the monsoon.', 'Wildlife sightings are a matter of luck and cannot be guaranteed.', 'Please wear earthy colours and avoid perfume on safari.'],
   },
   {
     key: 'kerala', name: 'Kerala', aka: ['munnar', 'alleppey', 'cochin', 'kochi'], international: false, scene: 'kerala', nights: 5,
-    tagline: 'Tea hills, spice trails and a night on the backwaters',
-    intro: 'From the tea slopes of Munnar to the spice country of Thekkady and a private houseboat at Alleppey, this route covers the best of Kerala without long drives on any single day.',
-    highlights: ['Private houseboat night at Alleppey', 'Tea gardens of Munnar', 'Periyar Lake boat ride', 'Kathakali and Kalaripayattu show', 'Fort Kochi’s Chinese fishing nets'],
+    tagline: 'Munnar, Thekkady, Alleppey and Kovalam by private car',
+    intro: 'The route runs from the tea gardens of Munnar down to Thekkady, a night on a houseboat at Alleppey and the beach at Kovalam. The same car and driver stay with you from Cochin onwards.',
+    highlights: ['Private houseboat night at Alleppey', 'Tea gardens of Munnar', 'Spice plantation walk in Thekkady', 'Kathakali and Kalaripayattu show', 'Fort Kochi’s Chinese fishing nets'],
     arrive: ['Cochin to Munnar', 'Munnar', 'Your driver meets you at Cochin airport for the scenic climb to Munnar, stopping at Cheeyappara and Valara waterfalls along the way.', ['Airport pick-up', 'Cheeyappara and Valara falls'], 'd'],
     days: [
       ['Munnar tea country', 'Munnar', 'Spend the day among the tea gardens. Visit Eravikulam National Park, home of the Nilgiri tahr, then the Tea Museum, Mattupetty Dam and Echo Point.', ['Eravikulam National Park', 'Tea Museum', 'Mattupetty Dam', 'Echo Point'], 'b'],
@@ -64,8 +64,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'rajasthan', name: 'Rajasthan', aka: ['jaipur', 'udaipur', 'jodhpur', 'jaisalmer'], international: false, scene: 'rajasthan', nights: 6,
-    tagline: 'Forts, lakes and starlit dunes',
-    intro: 'A royal circuit through Rajasthan’s great cities, with a night in the Thar dunes. Expect hilltop forts, painted havelis, long lunches and very good shopping.',
+    tagline: 'Jaipur, Jodhpur, Jaisalmer and Udaipur by private car',
+    intro: 'You travel by road from Jaipur to Udaipur, with a night at a desert camp near Jaisalmer. The longest drive is Jodhpur to Jaisalmer, about five hours.',
     highlights: ['Amber Fort and the Pink City', 'Mehrangarh Fort, Jodhpur', 'Desert camp in the Thar dunes', 'Boat ride on Lake Pichola', 'Chokhi Dhani village evening'],
     arrive: ['Welcome to the Pink City', 'Jaipur', 'Arrive in Jaipur and check in. In the evening, enjoy folk music, puppets and a Rajasthani thali at Chokhi Dhani.', ['Airport or station pick-up', 'Chokhi Dhani village evening'], 'd'],
     days: [
@@ -76,13 +76,13 @@ export const DESTINATIONS: Destination[] = [
       ['Ranakpur to Udaipur', 'Udaipur', 'Travel to Udaipur by way of the marble Jain temples at Ranakpur. Spend the evening by Lake Pichola.', ['Ranakpur Jain Temple', 'Lakeside evening'], 'b'],
       ['City of Lakes', 'Udaipur', 'Tour the City Palace, Jagdish Temple and Saheliyon ki Bari, then take a boat across Lake Pichola before sunset.', ['City Palace', 'Jagdish Temple', 'Saheliyon ki Bari', 'Lake Pichola boat ride'], 'b'],
     ],
-    leave: 'After breakfast, transfer to the airport or station with your bags full of bandhani.',
+    leave: 'After breakfast, transfer to the airport or station.',
     inc: ['Private AC car with driver for the full route'], exc: ['Monument entry fees unless mentioned'],
   },
   {
     key: 'kashmir', name: 'Kashmir', aka: ['srinagar', 'gulmarg', 'pahalgam'], international: false, scene: 'kashmir', nights: 5,
-    tagline: 'Shikaras, meadows and snow peaks',
-    intro: 'Wake up on Dal Lake, ride the gondola at Gulmarg and follow the Lidder river to Pahalgam. This is the classic Kashmir circuit at a comfortable pace.',
+    tagline: 'Srinagar, Gulmarg and Pahalgam',
+    intro: 'You start with a night on a Dal Lake houseboat, go up to Gulmarg for the gondola and stay two nights by the Lidder river in Pahalgam before coming back to Srinagar.',
     highlights: ['A night in a Dal Lake houseboat', 'Shikara ride at sunset', 'Gulmarg Gondola', 'Betaab and Aru valleys', 'Mughal gardens of Srinagar'],
     arrive: ['Srinagar and Dal Lake', 'Srinagar', 'Land in Srinagar and check in to your houseboat. Take a shikara across Dal Lake as the sun sets behind the Pir Panjal hills.', ['Airport pick-up', 'Shikara ride on Dal Lake'], 'd'],
     days: [
@@ -98,8 +98,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'himachal', name: 'Shimla and Manali', aka: ['himachal', 'manali', 'shimla', 'kullu'], international: false, scene: 'himalaya', nights: 5,
-    tagline: 'Pine ridges, river valleys and snow',
-    intro: 'Two of Himachal’s best-loved hill towns in one relaxed road trip, with a full day in the Solang Valley and time to enjoy the cafes and old bazaars.',
+    tagline: 'Shimla and Manali by private car',
+    intro: 'You drive up from Chandigarh to Shimla and then along the Beas to Manali. One day is kept for Solang Valley and the Atal Tunnel.',
     highlights: ['Solang Valley adventure day', 'Atal Tunnel and Sissu', 'Hadimba Temple in the cedars', 'Kufri viewpoints', 'The Ridge and Mall Road, Shimla'],
     arrive: ['Up to Shimla', 'Shimla', 'Meet your driver in Chandigarh or Kalka and climb through pine forest to Shimla. Spend the evening on the Ridge and Mall Road.', ['Pick-up from Chandigarh', 'The Ridge and Mall Road'], 'd'],
     days: [
@@ -115,8 +115,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'nainital', name: 'Nainital and Mussoorie', aka: ['uttarakhand', 'mussoorie', 'rishikesh', 'haridwar'], international: false, scene: 'himalaya', nights: 5,
-    tagline: 'Lakes, hill roads and the Ganga aarti',
-    intro: 'A gentle loop through Uttarakhand that combines the lakes of Nainital with Mussoorie’s hill views and an evening by the Ganga in Rishikesh.',
+    tagline: 'Nainital, Rishikesh and Mussoorie by road',
+    intro: 'You stay by Naini Lake first, then in Rishikesh for the Ganga aarti, and finish in Mussoorie. The trip ends in Dehradun, so you do not drive back the same way.',
     highlights: ['Boating on Naini Lake', 'Ganga aarti at Rishikesh', 'Kempty Falls', 'Lake tour of Bhimtal and Sattal', 'Snow View Point'],
     arrive: ['Arrive in Nainital', 'Nainital', 'Drive up to Nainital, check in and stroll along the lake. The evening is free for Mall Road.', ['Pick-up', 'Naini Lake promenade'], 'd'],
     days: [
@@ -130,8 +130,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'ladakh', name: 'Leh Ladakh', aka: ['leh', 'ladakh', 'pangong', 'nubra'], international: false, scene: 'himalaya', nights: 6,
-    tagline: 'High passes, blue lakes and monastery mornings',
-    intro: 'A properly acclimatised Ladakh trip. You rest first, then cross Khardung La into Nubra and end beside the changing blues of Pangong Lake.',
+    tagline: 'Leh, Nubra and Pangong, with two nights to acclimatise',
+    intro: 'You spend the first two nights in Leh to get used to the height, then cross Khardung La to Nubra and go on to Pangong Lake.',
     highlights: ['Pangong Lake', 'Khardung La pass', 'Bactrian camels at Hunder', 'Thiksey Monastery', 'Confluence of the Indus and Zanskar'],
     arrive: ['Leh, take it slow', 'Leh', 'Land in Leh at about 3,500 metres. Rest completely for the day so your body can adjust, with an easy walk to the market if you feel well.', ['Airport pick-up', 'Acclimatisation rest'], 'd'],
     days: [
@@ -147,8 +147,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'golden-triangle', name: 'Delhi, Agra and Jaipur', aka: ['golden triangle', 'agra', 'taj mahal', 'delhi'], international: false, scene: 'taj', nights: 4,
-    tagline: 'India’s great first journey',
-    intro: 'Mughal gardens, the Taj at sunrise and the palaces of Jaipur. A short, well-connected route that suits first-time visitors and guests from abroad.',
+    tagline: 'Delhi, Agra and Jaipur by private car',
+    intro: 'Delhi, Agra and Jaipur in one loop, with the Taj Mahal at sunrise and a stop at Fatehpur Sikri on the way to Jaipur.',
     highlights: ['Taj Mahal at sunrise', 'Amber Fort, Jaipur', 'Fatehpur Sikri', 'Old Delhi rickshaw ride', 'Hawa Mahal'],
     arrive: ['Delhi, old and new', 'Delhi', 'Arrive in Delhi and check in. Drive past India Gate and Rashtrapati Bhavan, with a stop at Qutub Minar or Humayun’s Tomb.', ['Airport pick-up', 'India Gate', 'Humayun’s Tomb'], ''],
     days: [
@@ -161,10 +161,10 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'goa', name: 'Goa', international: false, scene: 'beach', nights: 3,
-    tagline: 'Sea breeze, old churches and long lunches',
-    intro: 'A few easy days by the sea, with one day for the lively north, one for the quieter south, and plenty of time for the beach.',
+    tagline: 'Beaches, Old Goa and an evening on the Mandovi',
+    intro: 'One day goes to the forts and beaches of the north, one to Old Goa and a river cruise. There is free time for the beach in between.',
     highlights: ['North Goa beaches and Fort Aguada', 'Old Goa’s Basilica of Bom Jesus', 'Sunset cruise on the Mandovi', 'Quiet beaches of South Goa'],
-    arrive: ['Hello, Goa', 'Goa', 'Arrive in Goa and check in to your hotel. The rest of the day is free for the beach.', ['Airport or station pick-up', 'Beach evening'], ''],
+    arrive: ['Arrive in Goa', 'Goa', 'Arrive in Goa and check in to your hotel. The rest of the day is free for the beach.', ['Airport or station pick-up', 'Beach evening'], ''],
     days: [
       ['North Goa', 'Goa', 'Visit Fort Aguada, Calangute, Baga and Anjuna, ending with sunset at Chapora Fort.', ['Fort Aguada', 'Calangute and Baga', 'Chapora Fort sunset'], 'b'],
       ['Old Goa and a river cruise', 'Goa', 'See the Basilica of Bom Jesus, Se Cathedral and Mangeshi Temple. In the evening, take a cruise on the Mandovi with live music.', ['Basilica of Bom Jesus', 'Mangeshi Temple', 'Mandovi river cruise'], 'b'],
@@ -175,8 +175,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'andaman', name: 'Andaman', aka: ['havelock', 'port blair', 'neil island'], international: false, scene: 'beach', nights: 5,
-    tagline: 'Clear water, coral reefs and quiet islands',
-    intro: 'Three islands in six days: history in Port Blair, Radhanagar Beach on Havelock, and coral on Neil Island. Ferries are pre-booked.',
+    tagline: 'Port Blair, Havelock and Neil Island',
+    intro: 'You visit Cellular Jail in Port Blair, then go by ferry to Havelock for Radhanagar Beach and snorkelling, and on to Neil Island. Ferry seats are booked with the package.',
     highlights: ['Radhanagar Beach', 'Snorkelling at Elephant Beach', 'Cellular Jail light and sound show', 'Natural Bridge, Neil Island', 'Private ferry between islands'],
     arrive: ['Port Blair', 'Port Blair', 'Arrive in Port Blair and check in. Visit Cellular Jail and stay for the evening light and sound show.', ['Airport pick-up', 'Cellular Jail', 'Light and sound show'], ''],
     days: [
@@ -191,8 +191,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'bali', name: 'Bali', aka: ['ubud', 'indonesia'], international: true, scene: 'temple', nights: 5,
-    tagline: 'Rice terraces, temples and island sunsets',
-    intro: 'Split your stay between leafy Ubud and the beaches of the south, with a day on Nusa Penida and dinner by the sea at Jimbaran.',
+    tagline: 'Kuta and Nusa Penida, then Ubud',
+    intro: 'You stay by the beach in Kuta first, with a day trip to Nusa Penida, and then move up to Ubud for the rice terraces and Mount Batur.',
     highlights: ['Nusa Penida and Kelingking Beach', 'Tegallalang rice terraces', 'Uluwatu sunset and Kecak dance', 'Bali swing in Ubud', 'Seafood dinner at Jimbaran'],
     arrive: ['Arrive in Bali', 'Kuta', 'Your driver meets you at Denpasar airport and takes you to your hotel. Unwind by the beach.', ['Airport pick-up', 'Beach evening'], ''],
     days: [
@@ -208,8 +208,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'thailand', name: 'Thailand', aka: ['bangkok', 'phuket', 'pattaya', 'krabi'], international: true, scene: 'temple', nights: 5,
-    tagline: 'Island hopping, street food and golden temples',
-    intro: 'Pattaya for the beach, Bangkok for temples and shopping. A lively, great-value trip that works for couples, friends and families.',
+    tagline: 'Pattaya first, then Bangkok',
+    intro: 'You start by the sea in Pattaya with a speedboat trip to Koh Larn, then move to Bangkok for the temples, a river dinner cruise and Safari World.',
     highlights: ['Coral Island by speedboat', 'Alcazar cabaret show', 'Bangkok temple tour', 'Safari World and Marine Park', 'Chao Phraya dinner cruise'],
     arrive: ['Bangkok to Pattaya', 'Pattaya', 'Land in Bangkok and drive to Pattaya. In the evening, enjoy the Alcazar cabaret show.', ['Airport pick-up', 'Alcazar show'], ''],
     days: [
@@ -223,8 +223,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'singapore', name: 'Singapore', aka: ['sentosa'], international: true, scene: 'city', nights: 4,
-    tagline: 'Gardens, theme parks and a skyline that glows',
-    intro: 'Clean, green and easy for families. This plan covers Gardens by the Bay, Universal Studios, Sentosa and the Night Safari.',
+    tagline: 'City tour, Universal Studios and Sentosa',
+    intro: 'You see the city and Gardens by the Bay, then have a full day at Universal Studios and another on Sentosa. The hotel stays the same throughout.',
     highlights: ['Universal Studios Singapore', 'Gardens by the Bay domes', 'Night Safari', 'Sentosa cable car', 'Marina Bay skyline'],
     arrive: ['Arrival and Night Safari', 'Singapore', 'Arrive at Changi and check in. In the evening, ride the tram through the Night Safari.', ['Airport pick-up', 'Night Safari with tram'], ''],
     days: [
@@ -238,8 +238,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'maldives', name: 'Maldives', aka: ['male'], international: true, scene: 'beach', nights: 4,
-    tagline: 'One island, one villa, nothing but blue',
-    intro: 'A private-island stay with speedboat transfers, a mix of beach and water villa nights, and all the time you need to do nothing at all.',
+    tagline: 'Beach villa first, then a water villa',
+    intro: 'You stay on one resort island, with the first nights in a beach villa and the last ones in a water villa. Speedboat transfers from Malé are included.',
     highlights: ['Overwater villa stay', 'Snorkelling on the house reef', 'Sunset dolphin cruise', 'Candlelight dinner on the beach', 'Return speedboat transfers'],
     arrive: ['Welcome to your island', 'Maldives', 'Land at Velana airport and board the speedboat to your resort. Check in to your beach villa and take a first swim.', ['Speedboat transfer', 'Beach villa check-in'], 'd'],
     days: [
@@ -252,8 +252,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'vietnam', name: 'Vietnam', aka: ['hanoi', 'da nang', 'ha long'], international: true, scene: 'temple', nights: 6,
-    tagline: 'Limestone bays, lantern towns and great coffee',
-    intro: 'Travel from Hanoi’s old quarter to an overnight cruise in Ha Long Bay, then fly south to Da Nang for Ba Na Hills and lantern-lit Hoi An.',
+    tagline: 'Hanoi, a night on Ha Long Bay, Da Nang and Hoi An',
+    intro: 'You go from Hanoi to an overnight cruise on Ha Long Bay, then fly south to Da Nang for Ba Na Hills and Hoi An.',
     highlights: ['Overnight cruise in Ha Long Bay', 'Golden Bridge at Ba Na Hills', 'Hoi An lantern town', 'Hanoi Old Quarter', 'Coconut basket boat ride'],
     arrive: ['Hanoi', 'Hanoi', 'Arrive in Hanoi and check in. Walk around Hoan Kiem Lake and try your first egg coffee.', ['Airport pick-up', 'Hoan Kiem Lake'], ''],
     days: [
@@ -267,8 +267,8 @@ export const DESTINATIONS: Destination[] = [
   },
   {
     key: 'europe', name: 'Switzerland and Paris', aka: ['europe', 'paris', 'switzerland', 'zurich', 'interlaken'], international: true, scene: 'alps', nights: 6,
-    tagline: 'Alpine trains and Paris evenings',
-    intro: 'Three nights among Swiss lakes and peaks, then the fast train to Paris. Rail travel is included, so there are no long coach days.',
+    tagline: 'Interlaken and Paris, by train',
+    intro: 'You stay in Interlaken for Jungfraujoch and Mount Titlis, then take the train to Paris. The Swiss Travel Pass and the train to Paris are included.',
     highlights: ['Jungfraujoch, Top of Europe', 'Mount Titlis rotating cable car', 'Eiffel Tower second level', 'Seine river cruise', 'TGV Lyria train to Paris'],
     arrive: ['Zurich to Interlaken', 'Interlaken', 'Arrive in Zurich and travel by train to Interlaken, set between two lakes.', ['Swiss Travel Pass', 'Lakeside walk'], ''],
     days: [
@@ -325,13 +325,16 @@ export function buildFromDestination(key: string, nights: number, brand: Partial
   const mid = t.days.slice(0, nights - 1).map(toDay)
   while (mid.length < nights - 1) {
     const city = mid[mid.length - 1]?.city || t.arrive[1]
-    mid.push(newDay({ title: `A free day in ${city}`, city, stay: city, text: 'Keep this day for yourself. Sleep in, revisit a favourite spot, or ask us to add an optional tour.', activities: ['Day at leisure'], meals: { b: true, l: false, d: false } }))
+    mid.push(newDay({ title: `A free day in ${city}`, city, stay: city, text: 'Nothing is planned for this day. Tell us if you would like a tour added.', activities: ['Day at leisure'], meals: { b: true, l: false, d: false } }))
   }
+  // A shorter trip than planned must not promise what its days leave out.
+  const all = [t.arrive, ...t.days], words = (x: string) => (x.toLowerCase().match(/[\p{L}]{4,}/gu) || []), fit = (h: string, d: D) => { const text = d.slice(0, 4).flat().join(' ').toLowerCase(); return words(h).filter((w) => text.includes(w.replace(/s$/, ''))).length }
+  const has = all.slice(0, nights), highlights = t.highlights.filter((h) => Math.max(...has.map((d) => fit(h, d))) >= Math.max(...all.map((d) => fit(h, d)))), short = nights < t.nights
   const lastCity = mid[mid.length - 1]?.city || t.arrive[1]
   const days = [toDay(t.arrive), ...mid, newDay({ title: 'Journey home', city: lastCity, text: t.leave, activities: ['Hotel check-out', 'Departure transfer'], meals: { b: true, l: false, d: false } })]
   return {
-    ...doc, title: `${t.name}, ${nights} nights`, subtitle: t.tagline, destination: t.name, scene: t.scene, nights, international: t.international,
-    intro: t.intro, highlights: [...t.highlights], days, options: [{ ...doc.options[0], hotels: staysFrom(days) }],
-    inclusions: [...BASE_INC, ...(t.inc || [])], exclusions: [...BASE_EXC, ...(t.exc || [])], notes: [...(t.notes || [])],
+    ...doc, title: `${t.name}, ${nights} nights`, subtitle: short ? '' : t.tagline, destination: t.name, scene: t.scene, nights, international: t.international,
+    intro: short ? '' : t.intro, highlights, days, options: [{ ...doc.options[0], hotels: staysFrom(days) }],
+    inclusions: [...BASE_INC, ...(t.inc || []).filter((x) => !short || !/houseboat|paris/i.test(x) || has.flat(2).join(' ').toLowerCase().includes(/houseboat/i.test(x) ? 'houseboat' : 'paris'))], exclusions: [...BASE_EXC, ...(t.exc || [])], notes: [...(t.notes || [])],
   }
 }

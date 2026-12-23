@@ -6,13 +6,14 @@ import { THEMES, type Brand, type Itinerary, type ItineraryDoc, type Kind, type 
 import { buildFromDestination, DESTINATIONS, emptyDoc, findDestination, newDay, staysFrom } from '../../shared/destinations'
 import { addDays, plural } from '../../shared/format'
 import { KINDS } from '../../shared/kinds'
+import { coverRef } from '../../shared/photos'
 import { newQuote, sightsOf } from '../../shared/services'
 import type { AiTrip } from '../../server/ai'
 import { api, qs } from '../lib/api'
 import { oops, useApp, useDebounced } from '../lib/app'
 import { newGroup } from './ServiceEditors'
 import { KindPicker, TOUR_ITEMS } from './kinds'
-import { Area, Art, Btn, Cover, In, Modal, Num, Pick, Seg } from './kit'
+import { Area, Btn, Cover, In, Modal, Num, Pick, Seg } from './kit'
 import type { ItinRow } from './Ticket'
 import { HaveList, useHave, type Want } from './WhatWeHave'
 
@@ -75,7 +76,7 @@ export function NewItinerary({ onClose, lead }: { onClose: () => void; lead?: Le
         {sights.length > 0 && <fieldset className="sm:col-span-6"><legend className="lab">Pick from {findDestination(s.to)?.name}</legend><div className="flex flex-wrap gap-2">{sights.map((a) => { const on = s.picks.includes(a); return <button key={a} type="button" aria-pressed={on} onClick={() => setS({ picks: on ? s.picks.filter((x) => x !== a) : [...s.picks, a] })} className={`px-3 py-1.5 rounded-lg border text-[14.5px] ${on ? 'bg-jamun-t border-jamun text-jamun font-medium' : 'border-line2 hover:bg-sand'}`}>{a}</button> })}</div></fieldset>}
       </div>}
       {!solo && mode === 'plan' && <><div className="relative max-w-xs mb-3"><Search size={16} className="absolute left-2.5 top-2 text-ink3" /><input aria-label="Search destinations" className="field field-sm pl-8" placeholder="Search destinations" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">{list.map((d) => <button key={d.key} type="button" aria-pressed={dest === d.key} onClick={() => { setDest(d.key); setWhere(d.name); if (!lead?.nights) setNights(d.nights) }} className={`flex flex-col items-stretch text-left rounded-xl overflow-hidden border-2 transition-colors ${dest === d.key ? 'border-jamun' : 'border-line hover:border-line2'}`}><Art k={d.scene} className="w-full h-24" /><div className="px-3 py-2"><b className="font-head font-[650]">{d.name}</b><p className="text-[13px] text-ink3 leading-snug line-clamp-2">{d.tagline}</p></div></button>)}</div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">{list.map((d) => <button key={d.key} type="button" aria-pressed={dest === d.key} onClick={() => { setDest(d.key); setWhere(d.name); if (!lead?.nights) setNights(d.nights) }} className={`flex flex-col items-stretch text-left rounded-xl overflow-hidden border-2 transition-colors ${dest === d.key ? 'border-jamun' : 'border-line hover:border-line2'}`}><Cover small k={d.scene} media={coverRef({ cover_media_id: null, pictures: 'photo', destination: d.name, title: '' })} className="w-full h-24" /><div className="px-3 py-2"><b className="font-head font-[650]">{d.name}</b><p className="text-[13px] text-ink3 leading-snug line-clamp-2">{d.tagline}</p></div></button>)}</div>
         {!list.length && <p className="text-ink2 py-6">No ready plan for that yet. {ai ? 'Use AI from a brief, or start blank.' : 'Start blank and save it as a template.'}</p>}
         {pick && nights > pick.days.length + 1 && <p className="text-[14px] text-ink2 mt-3">This plan covers {plural(pick.days.length + 1, 'night')}. The extra days are added as free days you can fill in.</p>}</>}
       {mode === 'ai' && <Area label="Describe the trip" rows={9} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder={'Dubai 5 nights for a couple, last week of January.\nThey want the desert safari, a yacht dinner and one free day for shopping. Vegetarian food.'} hint="Write it the way you would brief a colleague. Prices and hotel names are left for you to fill in." />}

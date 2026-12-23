@@ -4,9 +4,9 @@ import type { Style } from '@react-pdf/types'
 import QRCode from 'qrcode'
 import type { Brand, ItineraryDoc, Part, PriceOption, SceneKey, ThemeKey } from '../../shared/types'
 import { addDays, fmtDate, lines, money, phoneDigits, plural, todayIST } from '../../shared/format'
-import { asPriced, cabEnd, cabMore, cabRoute, flightMore, flightTitle, flightWhat, guestText, isBrochure, isGroup, lengthText, partOrder, seatText, showsDates, sightMore, span, spanText, stampOf, visaFacts } from '../../shared/kinds'
+import { asPriced, cabEnd, cabMore, cabRoute, flightMore, flightTitle, flightWhat, guestText, isBrochure, isGroup, lengthText, nextDay, partOrder, seatText, showsDates, sightMore, span, spanText, stampOf, visaFacts } from '../../shared/kinds'
 import { payName, payRows, upiLink } from '../../shared/pay'
-import { coverRef, dayPics, isBuiltIn, photoCredits, photoPath, sightPic, type Credit, type Pic as PicRef } from '../../shared/photos'
+import { coverRef, dayPics, focus, isBuiltIn, photoCredits, photoPath, sightPic, type Credit, type Pic as PicRef } from '../../shared/photos'
 import { deep } from '../../shared/color'
 import { departurePrice, perHead, priceNote, priceOption, priceRows, type Price } from '../../shared/pricing'
 import { daySceneFor } from '../art/match'
@@ -33,7 +33,7 @@ export const F = (name: string) => [name, 'Hind']
 const tidy = (s: string) => s.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3✓✔★☆]/gu, (c) => (/[©®™\d#*]/.test(c) ? c : '')).replace(/\s*(?:→|➔|➜|»)\s*/g, ' – ').replace(/[ \t]{2,}/g, ' ').trim()
 function clean<T>(v: T): T { if (typeof v === 'string') return tidy(v) as T; if (Array.isArray(v)) return v.map(clean).filter((x) => x !== '') as T; if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) as T; return v }
 export interface DayX { n: number; date: string; title: string; city: string; text: string; activities: string[]; meals: string; stay: string; transfer: string; media: string | null; cards: PicRef[]; scene: SceneKey }
-export interface X extends Omit<TripPdf, 'ref'> { ref: string; days: DayX[]; options: (PriceOption & { p: Price })[]; multi: boolean; priced: boolean; when: string; dur: string; guests: string; first: string; src: (id: string, small?: boolean) => string; cover: string | null; credits: Credit[]; stamp: [string, string]; solo: boolean; main: string; accent: string }
+export interface X extends Omit<TripPdf, 'ref'> { ref: string; days: DayX[]; options: (PriceOption & { p: Price })[]; multi: boolean; priced: boolean; when: string; dur: string; guests: string; first: string; src: (id: string, small?: boolean) => string; cover: string | null; drawn: boolean; credits: Credit[]; stamp: [string, string]; solo: boolean; main: string; accent: string }
 export function prep(t: TripPdf): X {
   const doc = asPriced(clean(t.doc)), solo = isBrochure(clean(t.doc)), brand = clean(t.brand), options = doc.options.map((o) => ({ ...o, p: priceOption(doc, o) })), n = Math.max(doc.days.length, 1), pics = dayPics(t.doc, t.theme === 'essential' ? 4 : 3)
   const priced = doc.show.price && options.some((o) => o.p.total > 0)
@@ -42,7 +42,7 @@ export function prep(t: TripPdf): X {
     when: solo && doc.group?.departures.length ? (doc.group.departures.length > 1 ? `${doc.group.departures.length} departures` : fmtDate(doc.group.departures[0].date)) : spanText(doc),
     dur: lengthText(doc), guests: solo ? guestText(t.doc) : guestText(doc), first: doc.customer.split(/\s+/)[0] || '',
     days: doc.days.map((d, i) => ({ n: i + 1, date: doc.start_date ? fmtDate(addDays(doc.start_date, i), { weekday: true, year: false }) : '', title: d.title || d.city || 'Day at leisure', city: d.city, text: d.text, activities: pics[i].rest, cards: pics[i].cards, meals: [d.meals.b && 'Breakfast', d.meals.l && 'Lunch', d.meals.d && 'Dinner'].filter(Boolean).join(', '), stay: i < n - 1 ? d.stay : '', transfer: d.transfer, media: pics[i].main, scene: daySceneFor(d, doc.scene) })),
-    src: (id, small) => t.base + (isBuiltIn(id) ? photoPath(id, small) : `/api/media/${id}`), cover: coverRef(t.doc), credits: photoCredits(t.doc, t.theme === 'essential' ? 4 : 3), main: deep(brand.color), accent: brand.accent,
+    src: (id, small) => t.base + (isBuiltIn(id) ? photoPath(id, small) : `/api/media/${id}`), cover: coverRef(t.doc), drawn: !pics.some((p) => p.main), credits: photoCredits(t.doc, t.theme === 'essential' ? 4 : 3), main: deep(brand.color), accent: brand.accent,
   }
 }
 
@@ -59,7 +59,7 @@ export function Art({ k, w, h, px = 0.5, py = 0.6, z = 1 }: { k: SceneKey; w: nu
     </View>
   )
 }
-export const Pic = ({ x, media, k, w, h, px, py }: { x: X; media?: string | null; k: SceneKey; w: number; h: number; px?: number; py?: number }) => media ? <Image src={x.src(media)} style={{ width: w, height: h, objectFit: 'cover' }} /> : <Art k={k} w={w} h={h} px={px} py={py} />
+export const Pic = ({ x, media, k, w, h, px, py }: { x: X; media?: string | null; k: SceneKey; w: number; h: number; px?: number; py?: number }) => media ? <Image src={x.src(media)} style={{ width: w, height: h, objectFit: 'cover', objectPosition: focus(media) }} /> : <Art k={k} w={w} h={h} px={px} py={py} />
 /** Moves the camera for each day, so days in one place still get their own picture. */
 const SHOTS = [[0.5, 0.75, 1.12], [0.12, 0.85, 1.55], [0.9, 0.7, 1.45], [0.5, 0.95, 1.7], [0.3, 0.3, 1.35], [0.75, 0.95, 1.6]]
 export const DayPic = ({ x, d, w, h }: { x: X; d: DayX; w: number; h: number }) => { const [px, py, z] = SHOTS[(d.n - 1) % SHOTS.length]; return d.media ? <Pic x={x} media={d.media} k={d.scene} w={w} h={h} /> : <Art k={d.scene} w={w} h={h} px={px} py={py} z={z} /> }
@@ -70,7 +70,7 @@ export const Cards = ({ x, d, w, n = 3, k, r = 4, gap = 8 }: { x: X; d: DayX; w:
   const cw = (w - gap * (n - 1)) / n, h = Math.round(cw * 0.66)
   return <View style={{ flexDirection: 'row', gap, marginTop: 7 }}>{d.cards.slice(0, n).map((c) => <View key={c.ref} style={{ width: cw }}><View style={{ borderRadius: r, overflow: 'hidden', width: cw, height: h }}><Image src={x.src(c.ref, cw < 130)} style={{ width: cw, height: h, objectFit: 'cover' }} /></View><Text style={{ fontSize: 8, color: k.soft, lineHeight: 1.25, marginTop: 3 }}>{c.label}</Text></View>)}</View>
 }
-export const Credits = ({ x, k }: { x: X; k: { soft: string } }) => x.credits.length ? <Text style={{ fontSize: 6.5, lineHeight: 1.35, color: k.soft, marginTop: 12 }}>Photos, cropped to fit: {x.credits.map((c, i) => <Text key={i}>{c.url ? <Link src={c.url} style={{ color: k.soft, textDecoration: 'none' }}>{c.text}</Link> : c.text}{i < x.credits.length - 1 ? '; ' : '.'}</Text>)}</Text> : null
+export const Credits = ({ x, k }: { x: X; k: { soft: string } }) => x.credits.length ? <Text style={{ fontSize: 6.5, lineHeight: 1.35, color: k.soft, marginTop: 12 }}>Photos, cropped to fit: {x.credits.map((c, i) => <Text key={i}>{c.url ? <Link src={c.url} style={{ color: k.soft, textDecoration: 'none' }}>{c.text}</Link> : c.text}{c.more.map((u, j) => <Text key={u}>, <Link src={u} style={{ color: k.soft, textDecoration: 'none' }}>{j + 2}</Link></Text>)}{i < x.credits.length - 1 ? '; ' : '.'}</Text>)}</Text> : null
 const STAR = 'M6 0L7.7 4L12 4.3L8.7 7.1L9.8 11.4L6 9L2.2 11.4L3.3 7.1L0 4.3L4.3 4Z'
 export const Stars = ({ n, c }: { n: number; c: string }) => <View style={{ flexDirection: 'row', gap: 1.5 }}>{Array.from({ length: n }, (_, i) => <Svg key={i} width={7} height={7} viewBox="0 0 12 12"><Path d={STAR} fill={c} /></Svg>)}</View>
 export const Tick = ({ c, s = 8 }: { c: string; s?: number }) => <Svg width={s} height={s} viewBox="0 0 12 12"><Path d="M1.5 6.5L4.7 9.7L10.5 2.7" stroke={c} strokeWidth={2} fill="none" /></Svg>
@@ -103,7 +103,7 @@ export function Flights({ x, k }: { x: X; k: K }) {
       <View style={{ width: 92 }}><Text style={{ fontWeight: 600, fontSize: 10 }}>{fmtDate(f.date, { weekday: true, year: false }) || 'Date to confirm'}</Text><Text style={small(k)}>{flightWhat(f)}</Text></View>
       <View style={{ width: 90 }}><Text style={{ ...k.head, fontSize: 13 }}>{f.depart || '–'}</Text><Text style={small(k)}>{f.from}</Text></View>
       <View style={{ flex: 1 }}><Svg height={14} width={130} viewBox="0 0 130 14"><Path d="M2 7H122" stroke={k.accent} strokeWidth={1} strokeDasharray="3 3" fill="none" /><Path d="M116 2.5L127 7L116 11.5L118.5 7Z" fill={k.main} /></Svg>{!!flightMore(f) && <Text style={{ ...small(k), marginTop: 2 }}>{flightMore(f)}</Text>}</View>
-      <View style={{ width: 90 }}><Text style={{ ...k.head, fontSize: 13 }}>{f.arrive || '–'}</Text><Text style={small(k)}>{f.to}</Text></View>
+      <View style={{ width: 90 }}><Text style={{ ...k.head, fontSize: 13 }}>{f.arrive || '–'}</Text><Text style={small(k)}>{[f.to, nextDay(f) && 'next day'].filter(Boolean).join(', ')}</Text></View>
     </View>))} />
 }
 export function Cabs({ x, k }: { x: X; k: K }) {
