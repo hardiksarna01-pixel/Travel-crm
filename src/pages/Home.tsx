@@ -33,7 +33,7 @@ export default function Home() {
   const hr = +new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }), hello = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'
   const end = new Date(); end.setHours(23, 59, 59); const due = (tasks.data?.tasks || []).filter((t) => new Date(t.due_at) <= end)
   const d = q.data, b = brand(brandId), n = fresh.data?.total || 0
-  const line = [n && `${plural(n, 'enquiry', 'enquiries')} waiting for a first call`, due.length && `${plural(due.length, 'follow-up')} due today`].filter(Boolean).join(' and ')
+  const line = [n && `${plural(n, 'enquiry', 'enquiries')} waiting for a first call`, due.length && `${plural(due.length, 'follow-up')} due`].filter(Boolean).join(' and ')
   return (
     <div>
       <div className="relative overflow-hidden border-b border-line bg-[#ffe9cb] h-44 md:h-52">
