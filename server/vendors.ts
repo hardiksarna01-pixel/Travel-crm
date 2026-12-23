@@ -1,21 +1,22 @@
 import { z } from 'zod'
 import { insert, insertAll, setClause, Where, type Q, type Row } from './db'
 import { audit, body, can, fail, getItinerary, getLead, log, need, needBrand, router, type C } from './ctx'
-import { costingSchema, docSchema, theme } from './schemas'
+import { CURRENCIES, inCurrency } from '../shared/currency'
+import { costingSchema, docSchema, ratesSchema, theme } from './schemas'
 import { DEFAULT_SETTINGS, type Costing, type ItineraryDoc, type Kind, type Settings } from '../shared/types'
 import { phoneDigits, todayIST, uid } from '../shared/format'
 import { KIND_KEYS } from '../shared/kinds'
 import { areasIn, sameArea } from '../shared/places'
-import { quoteTotal } from '../shared/pricing'
+import { worth } from '../shared/pricing'
 import { addOffer, quoteFromOffer } from '../shared/offerDoc'
-import { CURRENCIES, expired, inr, matchOffers, sameOffer, similarOffer, type Offer, type OfferData } from '../shared/vendor'
+import { expired, inr, matchOffers, sameOffer, similarOffer, type Offer, type OfferData } from '../shared/vendor'
 
 const s = (n: number) => z.string().trim().max(n), txt = (n: number) => s(n).default(''), cut = (n: number) => z.string().default('').transform((x) => x.trim().slice(0, n)), id = s(40)
 const lines = (n: number) => z.array(cut(400)).default([]).transform((l) => l.filter(Boolean).slice(0, n))
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).or(z.literal('')).default(''), amt = z.coerce.number().min(0).max(1e9)
 export const offerSchema = z.object({
   kind: z.enum(KIND_KEYS as [Kind, ...Kind[]]), tour: z.enum(['private', 'group']).default('private'), title: s(160).min(1, 'Give the package a name.'), destination: txt(120), nights: z.coerce.number().int().min(0).max(90).nullable().default(null),
-  price: amt.default(0), currency: z.enum(CURRENCIES).default('INR'), unit: z.enum(['person', 'night', 'vehicle', 'total']).default('person'), valid_from: day, valid_to: day,
+  price: amt.default(0), currency: z.enum(CURRENCIES as [string, ...string[]]).default('INR'), unit: z.enum(['person', 'night', 'vehicle', 'total']).default('person'), valid_from: day, valid_to: day,
   departures: z.array(z.object({ id, date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), seats: z.coerce.number().int().min(0).max(5000).nullable().default(null), price: amt.nullable().default(null), note: txt(200) })).max(200).default([]),
   days: z.array(z.object({ title: cut(160), city: cut(80), text: cut(3000), activities: lines(20), meals: z.object({ b: z.boolean(), l: z.boolean(), d: z.boolean() }) })).max(60).default([]),
   hotels: z.array(z.object({ city: cut(80), name: cut(160), stars: z.coerce.number().int().min(0).max(7).default(0), nights: z.coerce.number().int().min(0).max(90).default(0) })).max(30).default([]),
@@ -57,10 +58,24 @@ vendors.patch('/:id', async (c) => {
 })
 vendors.delete('/:id', async (c) => { need(c, 'vendors.edit'); const r = (await c.get('db').query('DELETE FROM vendors WHERE id = $1 RETURNING name', [c.req.param('id')])).rows[0] || fail(404, 'This vendor was deleted.'); await audit(c, 'Deleted vendor', r.name); return c.json({ ok: true }) })
 
+/** Rates belong to whoever prices vendor packages, and to admins. */
+const canRate = (c: C) => { if (!can(c.get('me'), 'admin.settings')) { need(c, 'vendors.edit'); need(c, 'costing.view') } }
+/** Today's bank rates, as a starting point. The source updates once a day, so one answer is kept for six hours. */
+let live: { at: number; on: string; rates: Record<string, number> } | null = null
+vendors.get('/rates/today', async (c) => {
+  canRate(c)
+  if (!live || Date.now() - live.at > 6 * 36e5) {
+    try {
+      const r = await fetch('https://open.er-api.com/v6/latest/INR', { signal: AbortSignal.timeout(8000) }), d = await r.json() as Row
+      if (d.result !== 'success') throw new Error(String(d['error-type'] || r.status))
+      live = { at: Date.now(), on: new Date(d.time_last_update_unix * 1000).toISOString().slice(0, 10), rates: Object.fromEntries(CURRENCIES.filter((k) => k !== 'INR' && d.rates[k] > 0).map((k) => [k, +(1 / d.rates[k]).toPrecision(5)])) }
+    } catch (e) { console.error('rates', e); fail(502, 'Today’s rates could not be loaded. Type them in, or try again later.') }
+  }
+  return c.json({ on: live!.on, rates: live!.rates })
+})
 vendors.put('/rates', async (c) => {
-  need(c, 'vendors.edit'); need(c, 'costing.view'); const d = await body(c, z.object({ fx: z.record(z.enum(CURRENCIES), z.coerce.number().min(0).max(10000)).or(z.record(s(3), z.coerce.number().min(0).max(10000))), markup: z.coerce.number().min(0).max(300) }))
-  const fx = Object.fromEntries(Object.entries(d.fx).filter(([k, v]) => k !== 'INR' && v > 0 && (CURRENCIES as readonly string[]).includes(k)))
-  await c.get('db').query(`UPDATE settings SET data = data || $1::jsonb`, [JSON.stringify({ fx, fx_on: todayIST(), markup: d.markup })]); await audit(c, 'Changed exchange rates and markup'); return c.json({ ok: true })
+  canRate(c); const d = await body(c, ratesSchema)
+  await c.get('db').query(`UPDATE settings SET data = data || $1::jsonb`, [JSON.stringify({ ...d, fx_on: todayIST() })]); await audit(c, 'Changed exchange rates and markup'); return c.json({ ok: true })
 })
 
 /* ---------- packages and rates ---------- */
@@ -141,7 +156,7 @@ vendors.get('/suggest', async (c) => {
   const rows = can(me, 'vendors.view') ? (await db.query(`SELECT ${COLS} ${FROM} WHERE o.active AND v.active AND (o.area = ANY($1) OR ($2 AND (o.destination ILIKE $3 OR o.title ILIKE $3))) ORDER BY o.updated_at DESC LIMIT 1000`, [areas, !areas.length, `%${dest.trim().replace(/[\\%_]/g, '\\$&')}%`])).rows.map(toOffer) : []
   const found = matchOffers({ kind, destination: dest, nights, date: /^\d{4}-\d\d-\d\d$/.test(q.date || '') ? q.date : '', pax: +(q.pax || 2) || 2, budget: +(q.budget || 0) || null }, rows, fx).filter((m) => m.score > 0 || m.offer.kind === kind), seen = can(me, 'costing.view')
   const w = new Where(); if (!me.all_brands) w.and(`i.brand_id = ANY(${w.p(me.brand_ids)})`); if (!can(me, 'itineraries.view_all')) { const p = w.p(me.id); w.and(`(i.is_template OR i.owner_id = ${p} OR l.owner_id = ${p})`) } if (q.not) w.and(`i.id <> ${w.p(q.not)}`); w.and(`COALESCE(i.doc->>'kind', 'package') = ${w.p(kind)}`); w.and(`i.destination <> ''`)
-  const ours = (await db.query(`SELECT i.id, i.title, i.destination, i.status, i.total, i.is_template, i.brand_id, i.updated_at, i.doc->>'scene' AS scene, i.doc->>'cover_media_id' AS cover_media_id, (i.doc->>'nights')::int AS nights, i.doc->>'tour' AS tour, i.doc->>'start_date' AS start_date, (i.doc->>'adults')::int AS adults, l.name AS lead_name FROM itineraries i LEFT JOIN leads l ON l.id = i.lead_id ${w.sql} ORDER BY i.is_template DESC, i.updated_at DESC LIMIT 600`, w.params)).rows
+  const ours = (await db.query(`SELECT i.id, i.title, i.destination, i.status, i.total, i.currency, i.is_template, i.brand_id, i.updated_at, i.doc->>'scene' AS scene, i.doc->>'cover_media_id' AS cover_media_id, (i.doc->>'nights')::int AS nights, i.doc->>'tour' AS tour, i.doc->>'start_date' AS start_date, (i.doc->>'adults')::int AS adults, l.name AS lead_name FROM itineraries i LEFT JOIN leads l ON l.id = i.lead_id ${w.sql} ORDER BY i.is_template DESC, i.updated_at DESC LIMIT 600`, w.params)).rows
     .filter((i) => sameArea(dest, i.destination || i.title)).map((i) => ({ ...i, score: (i.is_template ? 30 : 0) + (i.status === 'accepted' ? 20 : 0) + (nights ? -Math.min(30, Math.abs((i.nights || 0) - nights) * 8) : 0) })).sort((a: Row, b: Row) => b.score - a.score).slice(0, 8)
   return c.json({ offers: found.slice(0, 30).map((m) => ({ ...m, offer: hide(c, m.offer), warn: seen ? m.warn : m.warn.filter((x) => !/budget/i.test(x)), net: seen ? inr({ price: m.departure?.price || m.offer.price, currency: m.offer.currency }, fx) : null })), ours })
 })
@@ -151,8 +166,8 @@ vendors.post('/offers/:id/use', async (c) => {
   need(c, 'itineraries.create'); const o = await getOffer(c, c.req.param('id')), d = await body(c, useSchema), db = c.get('db'), me = c.get('me'); needBrand(c, d.brand_id)
   const lead = d.lead_id ? await getLead(c, d.lead_id) : null, set = await settings(db), b = (await db.query('SELECT id, name, data FROM brands WHERE id = $1', [d.brand_id])).rows[0]
   const made = quoteFromOffer(o, { brand: { id: b.id, name: b.name, ...b.data }, settings: set, customer: lead?.name, adults: lead?.adults || d.adults, children: lead?.children ?? d.children, start_date: d.start_date || lead?.travel_date || '', nights: d.nights || lead?.nights, departure_id: d.departure_id, fx: set.fx || {}, markup: set.markup ?? 15 })
-  const doc = docSchema.parse(made.doc) as ItineraryDoc, row = await db.tx(async (q) => {
-    const x = await insert(q, 'itineraries', { id: uid(), brand_id: d.brand_id, lead_id: lead?.id || null, owner_id: me.id, title: doc.title, destination: doc.destination, theme: d.theme || (doc.kind === 'package' ? b.data.theme : 'essential') || 'essential', doc: JSON.stringify(doc), costing: JSON.stringify(costingSchema.parse(made.costing)), total: quoteTotal(doc) })
+  const doc = docSchema.parse(inCurrency(made.doc, lead?.currency, set)) as ItineraryDoc, row = await db.tx(async (q) => {
+    const x = await insert(q, 'itineraries', { id: uid(), brand_id: d.brand_id, lead_id: lead?.id || null, owner_id: me.id, title: doc.title, destination: doc.destination, theme: d.theme || (doc.kind === 'package' ? b.data.theme : 'essential') || 'essential', doc: JSON.stringify(doc), costing: JSON.stringify(costingSchema.parse(made.costing)), ...worth(doc) })
     if (lead) await log(q, lead.id, me.id, 'itinerary', `Started “${doc.title}” from a vendor package`); return x
   })
   return c.json({ id: row.id, checks: made.checks })
@@ -160,7 +175,7 @@ vendors.post('/offers/:id/use', async (c) => {
 /** Adds a vendor's hotel, flight, cab, activity, visa or package cost to an open itinerary. */
 vendors.post('/offers/:id/add', async (c) => {
   need(c, 'itineraries.create'); const o = await getOffer(c, c.req.param('id')), d = await body(c, z.object({ itinerary_id: id, version: z.number().int(), departure_id: id.optional() })), it = await getItinerary(c, d.itinerary_id), db = c.get('db'); if (it.is_template) need(c, 'templates.manage')
-  const set = await settings(db), made = addOffer(docSchema.parse(it.doc) as ItineraryDoc, it.costing as Costing, o, { brand: {}, settings: set, departure_id: d.departure_id, fx: set.fx || {}, markup: set.markup ?? 15 }), doc = docSchema.parse(made.doc) as ItineraryDoc
-  const r = (await db.query('UPDATE itineraries SET doc = $1, costing = $2, total = $3, version = version + 1, updated_at = now() WHERE id = $4 AND version = $5 RETURNING version', [JSON.stringify(doc), JSON.stringify(costingSchema.parse(made.costing)), quoteTotal(doc), it.id, d.version])).rows[0] || fail(409, 'Someone else changed this itinerary while you had it open. Reload to see their version.')
+  const set = await settings(db), made = addOffer(docSchema.parse(it.doc) as ItineraryDoc, it.costing as Costing, o, { brand: {}, settings: set, departure_id: d.departure_id, fx: set.fx || {}, markup: set.markup ?? 15 }), doc = docSchema.parse(made.doc) as ItineraryDoc, w = worth(doc)
+  const r = (await db.query('UPDATE itineraries SET doc = $1, costing = $2, total = $3, currency = $6, fx = $7, version = version + 1, updated_at = now() WHERE id = $4 AND version = $5 RETURNING version', [JSON.stringify(doc), JSON.stringify(costingSchema.parse(made.costing)), w.total, it.id, d.version, w.currency, w.fx])).rows[0] || fail(409, 'Someone else changed this itinerary while you had it open. Reload to see their version.')
   return c.json({ version: r.version, checks: made.checks })
 })

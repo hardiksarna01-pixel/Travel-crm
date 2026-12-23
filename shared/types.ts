@@ -64,9 +64,10 @@ export interface StateSum { k: LeadState; n: number; /** Quote value, balance du
 export interface Lead {
   id: ID; ref: number; brand_id: ID; name: string; phone: string; email: string; city: string
   destination: string; travel_date: string | null; service: Kind; nights: number | null; adults: number; children: number
+  /** The currency this guest thinks and pays in. The budget is in it. */ currency: string
   budget: number | null; status: Stage; priority: Priority; source: string
   utm_source: string; utm_medium: string; utm_campaign: string; page_url: string
-  message: string; owner_id: ID | null; lost_reason: string; value: number
+  message: string; owner_id: ID | null; lost_reason: string; /** Always in rupees. */ value: number
   created_at: string; updated_at: string; last_activity_at: string; first_response_at: string | null
   is_sample: boolean; state?: LeadState; /** Balance left on a part paid booking, or what a buyer is about to pay. */ due?: number; next_task_at?: string | null; next_task_title?: string | null; itinerary_count?: number
 }
@@ -109,6 +110,7 @@ export interface ItineraryDoc {
   payment_terms: string; cancellation: string
   /** Real photographs or the built-in illustrations. */
   pictures: 'photo' | 'art'; credits?: Record<string, string>
+  /** Every price in the quote is in this currency. */ currency: string; /** Rupees for one unit, fixed on the quote. 1 for rupees. */ rate: number
   price_mode: 'per_person' | 'total' | 'items'; discount: number
   gst_mode: 'extra' | 'included' | 'none'; gst_pct: number; tcs_pct: number
   show: { price: boolean; breakup: boolean; hotels: boolean; flights: boolean; terms: boolean; bank: boolean; dayArt: boolean }
@@ -120,19 +122,20 @@ export type ItineraryStatus = 'draft' | 'sent' | 'viewed' | 'accepted'
 export interface Itinerary {
   id: ID; ref: number; brand_id: ID; lead_id: ID | null; owner_id: ID | null
   title: string; destination: string; status: ItineraryStatus; theme: ThemeKey
-  doc: ItineraryDoc; costing?: Costing; total: number; share_token: string | null
+  doc: ItineraryDoc; costing?: Costing; /** In the quote's own currency. Times fx gives rupees. */ total: number; currency: string; fx: number; share_token: string | null
   view_count: number; last_viewed_at: string | null; accepted_at: string | null
   is_template: boolean; version: number; created_at: string; updated_at: string
   lead_name?: string; lead_phone?: string
 }
 
 export interface ScheduleItem { id: ID; label: string; amount: number; due: string }
-export interface Payment { id: ID; booking_id: ID; amount: number; mode: string; account: string; reference: string; paid_at: string; note: string; user_id: ID | null }
+export interface Payment { id: ID; booking_id: ID; /** Counted against the booking, in its currency. */ amount: number; /** Rupees that reached us. */ inr: number; mode: string; account: string; reference: string; paid_at: string; note: string; user_id: ID | null }
 export interface Traveller { id: ID; name: string; born: string; passport: string; expires: string; note: string; ok: boolean }
 export interface Bill { id: ID; vendor: string; item: string; amount: number; due: string; paid_on: string; ref: string }
 export interface Booking {
   id: ID; ref: number; lead_id: ID | null; itinerary_id: ID | null; brand_id: ID; owner_id: ID | null
   customer: string; phone: string; email: string; destination: string; start_date: string | null; end_date: string | null
+  /** Total, schedule and payments are in this currency. Costs are always in rupees. */ currency: string; /** Rupees for one unit. */ fx: number
   total: number; cost?: number; status: 'confirmed' | 'travelling' | 'completed' | 'cancelled'
   schedule: ScheduleItem[]; /** Names as on ID or passport. */ travellers: Traveller[]; /** What we owe hotels and vendors. Only sent to people who may see costs. */ bills?: Bill[]; notes: string; created_at: string; paid: number; payments?: Payment[]
 }
@@ -148,7 +151,7 @@ export interface Settings {
   first_response_mins: number
   legal_name: string; gstin: string; address: string; state: string; sac: string; invoice_note: string
   pay: PayMethod[]; emails?: EmailTemplate[]; texts?: FollowText[]; plans?: Plan[]; forms?: FeedbackForm[]
-  /** Rupees for one unit of a foreign currency, set by the team. */ fx?: Record<string, number>; fx_on?: string; /** Added to a vendor's net rate to get a first selling price. */ markup?: number
+  /** Rupees we pay vendors for one unit of a foreign currency. */ fx?: Record<string, number>; /** Rupees we count for one unit a guest pays us. */ fx_in?: Record<string, number>; fx_on?: string; /** Added to a vendor's net rate to get a first selling price. */ markup?: number
 }
 export const DEFAULT_SETTINGS: Settings = {
   company_name: 'TravDeals', gst_pct: 5, tcs_pct: 2, quote_valid_days: 7, first_response_mins: 30,

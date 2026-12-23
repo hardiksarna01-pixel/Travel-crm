@@ -4,9 +4,9 @@ import { ageOn, nameList, passportProblem, payables, sixMonths } from '../shared
 import type { Booking } from '../shared/types'
 
 const steps = DEFAULT_PLANS.find((p) => p.id === 'booking')!.steps, today = '2027-01-10'
-const booking = { start_date: '2027-02-10', end_date: '2027-02-15', total: 100, paid: 30, schedule: [{ id: 'a', label: 'Advance', amount: 30, due: '2027-01-05' }, { id: 'b', label: 'Balance', amount: 70, due: '2027-02-01' }] }
+const booking = { currency: 'INR', start_date: '2027-02-10', end_date: '2027-02-15', total: 100, paid: 30, schedule: [{ id: 'a', label: 'Advance', amount: 30, due: '2027-01-05' }, { id: 'b', label: 'Balance', amount: 70, due: '2027-02-01' }] }
 const facts = (p: Partial<Facts>): Facts => ({ lead: { id: 'l', name: 'Ravi Shah', phone: '', email: '', destination: 'Bali', brand_id: 'b', status: 'quoted', travel_date: null }, booking: null, it: null, ...p })
-const it1 = { id: 'i', title: '', destination: 'Bali', total: 1, status: 'sent', share_token: null, view_count: 0, valid_till: '2027-01-20', start_date: null }
+const it1 = { currency: 'INR', id: 'i', title: '', destination: 'Bali', total: 1, status: 'sent', share_token: null, view_count: 0, valid_till: '2027-01-20', start_date: null }
 const bk = (p: object) => ({ ...booking, id: 'k', ref: 1, customer: '', phone: '', email: '', destination: '', brand_id: 'b', status: 'confirmed', itinerary_id: null, ...p })
 
 describe('messages', () => {

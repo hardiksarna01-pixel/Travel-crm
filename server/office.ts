@@ -8,7 +8,8 @@ import { replanBookings } from './follow'
 import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
 import { invoiceProblem, invoiceSum, sellerOf, seriesOf, type InvoiceKind } from '../shared/invoice'
 import { formsOf, readAnswers } from '../shared/feedback'
-import { payFor } from '../shared/pay'
+import { payFor, payIn } from '../shared/pay'
+import { roundTo } from '../shared/currency'
 import { money, phoneDigits, todayIST, uid } from '../shared/format'
 
 const settings = async (q: Q): Promise<Settings> => ({ ...DEFAULT_SETTINGS, ...(await q.query('SELECT data FROM settings WHERE id = 1')).rows[0]?.data })
@@ -59,11 +60,12 @@ invoices.post('/', async (c) => {
     if (d.kind === 'credit') {
       const a = (await q.query(`SELECT * FROM invoices WHERE number = $1 AND kind = 'tax' AND brand_id = $2`, [d.doc.against, d.brand_id])).rows[0]; if (!a) fail(400, 'No invoice has that number.'); if (a!.status !== 'issued') fail(400, 'That invoice is already cancelled.')
       const used = +(await q.query(`SELECT COALESCE(sum(total),0) AS n FROM invoices WHERE kind = 'credit' AND status = 'issued' AND doc->>'against' = $1`, [d.doc.against])).rows[0].n
-      if (invoiceSum(d.doc).total + used > a!.total) fail(400, `This is more than the invoice. Up to ${money(a!.total - used)} can still be credited.`); d.doc.against_date = a!.issued_on
+      if ((a!.doc.currency || 'INR') !== d.doc.currency) fail(400, `That invoice is in ${a!.doc.currency || 'INR'}. Use the same currency.`)
+      if (roundTo(invoiceSum(d.doc).total + used - a!.total, d.doc.currency) > 0) fail(400, `This is more than the invoice. Up to ${money(a!.total - used, d.doc.currency)} can still be credited.`); d.doc.against_date = a!.issued_on
     }
     const x = await insert(q, 'invoices', { id: uid(), kind: d.kind, series, seq, number: `${series}${String(seq).padStart(4, '0')}`, brand_id: d.brand_id, booking_id: d.booking_id, issued_on: d.issued_on, doc: JSON.stringify(d.doc), ...sums(d.doc), token: token(16), user_id: me.id, is_sample: sample })
-    if (bk?.lead_id) await log(q, bk.lead_id, me.id, 'invoice', `${({ proforma: 'Proforma invoice', tax: 'Invoice', credit: 'Credit note' } as Record<InvoiceKind, string>)[d.kind]} ${x.number} for ${money(x.total)}`)
-    await audit(c, d.kind === 'credit' ? 'Issued credit note' : d.kind === 'tax' ? 'Issued invoice' : 'Made proforma invoice', `${x.number} ${d.doc.buyer.name} ${money(x.total)}`, q); return x
+    if (bk?.lead_id) await log(q, bk.lead_id, me.id, 'invoice', `${({ proforma: 'Proforma invoice', tax: 'Invoice', credit: 'Credit note' } as Record<InvoiceKind, string>)[d.kind]} ${x.number} for ${money(x.total, d.doc.currency)}`)
+    await audit(c, d.kind === 'credit' ? 'Issued credit note' : d.kind === 'tax' ? 'Issued invoice' : 'Made proforma invoice', `${x.number} ${d.doc.buyer.name} ${money(x.total, d.doc.currency)}`, q); return x
   }); return c.json(r)
 })
 invoices.patch('/:id', async (c) => {
@@ -78,7 +80,7 @@ invoices.post('/:id/cancel', async (c) => {
   if (x.status !== 'issued') fail(400, 'This invoice is already cancelled.')
   await c.get('db').tx(async (q) => {
     if (x.kind === 'tax' && (await q.query(`SELECT 1 FROM invoices WHERE kind = 'credit' AND status = 'issued' AND doc->>'against' = $1`, [x.number])).rows[0]) fail(400, 'This invoice has a credit note. Cancel the credit note first.')
-    await q.query(`UPDATE invoices SET status = 'cancelled', cancel_reason = $1 WHERE id = $2`, [d.reason, x.id]); await audit(c, 'Cancelled invoice', `${x.number} ${x.customer} ${money(x.total)}: ${d.reason}`, q)
+    await q.query(`UPDATE invoices SET status = 'cancelled', cancel_reason = $1 WHERE id = $2`, [d.reason, x.id]); await audit(c, 'Cancelled invoice', `${x.number} ${x.customer} ${money(x.total, x.doc.currency)}: ${d.reason}`, q)
   }); return c.json({ ok: true })
 })
 
@@ -86,7 +88,7 @@ export const publicInvoice = router()
 publicInvoice.get('/:token', async (c) => {
   const db = c.get('db'), x = (await db.query('SELECT * FROM invoices WHERE token = $1', [c.req.param('token')])).rows[0] || fail(404, 'This link is not right. Please ask us for a new one.')
   const s = await settings(db), b = await getBrand(db, x!.brand_id), { kind, number, status, issued_on, doc, is_sample } = x!
-  return c.json({ invoice: { kind, number, status, issued_on, doc, is_sample }, brand: face(b, doc.show_pay && status === 'issued' && kind !== 'credit' ? payFor(s.pay, b.pay_ids) : []) })
+  return c.json({ invoice: { kind, number, status, issued_on, doc, is_sample }, brand: face(b, doc.show_pay && status === 'issued' && kind !== 'credit' ? payIn(payFor(s.pay, b.pay_ids), doc.currency) : []) })
 })
 
 /* ---------- feedback ---------- */

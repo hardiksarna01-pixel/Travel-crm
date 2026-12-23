@@ -6,7 +6,6 @@ import type { ID, Kind } from './types'
 
 export type Unit = 'person' | 'night' | 'vehicle' | 'total'
 export const UNITS: Record<Unit, string> = { person: 'per person', night: 'per room, per night', vehicle: 'per vehicle', total: 'for the whole booking' }
-export const CURRENCIES = ['INR', 'USD', 'AED', 'EUR', 'THB', 'SGD', 'GBP', 'MYR', 'NPR', 'LKR'] as const
 export interface Vendor { id: ID; name: string; contact: string; phone: string; email: string; city: string; notes: string; active: boolean; created_at: string; offers?: number; latest?: string | null; areas?: string[] }
 export interface OfferDeparture { id: ID; date: string; seats: number | null; price: number | null; note: string }
 export interface OfferDay { title: string; city: string; text: string; activities: string[]; meals: { b: boolean; l: boolean; d: boolean } }
@@ -36,8 +35,8 @@ export function duration(l: string): number | null {
   m = DUR[1].exec(l); if (m && +m[1] - +m[2] >= 0 && +m[1] - +m[2] <= 2) return +m[2]
   return null
 }
-const CUR = '(₹|rs\\.?|inr|usd|us\\$|\\$|aed|eur|€|thb|sgd|gbp|£|myr|npr|lkr)', AMT = '(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k\\b|lakhs?|lacs?)?'
-const PRICE = [new RegExp(`${CUR}\\s*\\.?\\s*${AMT}`, 'i'), new RegExp(`${AMT}\\s*(?:/-|/=)?\\s*${CUR}(?![a-z])`, 'i'), new RegExp(`${AMT}\\s*/-`, 'i'), new RegExp(`(?:@|price|rate|cost|starting|only|at|[:=–-])\\s*${AMT}(?=\\s*(?:$|per|pp|p\\.?p|/|net|only|\\+))`, 'i'), new RegExp(`${AMT}\\s*(?:per\\b|pp\\b|p/p|net\\b|/\\s*(?:pax|person|night))`, 'i')]
+const CUR = '(₹|rs\\.?|inr|usd|us\\$|\\$|aed|eur|€|thb|sgd|gbp|£|myr|npr|lkr|idr|vnd|aud|nzd|cad|chf|hkd|jpy|cny|omr|qar|kwd|bhd|zar|mur|kes)', AMT = '(\\d[\\d,]*(?:\\.\\d+)?)\\s*(k\\b|lakhs?|lacs?)?'
+const PRICE = [new RegExp(`(?<![a-z])${CUR}\\s*\\.?\\s*${AMT}`, 'i'), new RegExp(`${AMT}\\s*(?:/-|/=)?\\s*${CUR}(?![a-z])`, 'i'), new RegExp(`${AMT}\\s*/-`, 'i'), new RegExp(`(?:@|price|rate|cost|starting|only|at|[:=–-])\\s*${AMT}(?=\\s*(?:$|per|pp|p\\.?p|/|net|only|\\+))`, 'i'), new RegExp(`${AMT}\\s*(?:per\\b|pp\\b|p/p|net\\b|/\\s*(?:pax|person|night))`, 'i')]
 const SYM: Record<string, string> = { '₹': 'INR', rs: 'INR', inr: 'INR', $: 'USD', us$: 'USD', '€': 'EUR', '£': 'GBP' }
 export function priceIn(l: string): { amount: number; currency: string; at: number } | null {
   const t = l.replace(/\b(?:19|20)\d{2}\b(?!\s*\/-)/g, (y) => ' '.repeat(y.length))
@@ -230,7 +229,7 @@ export const similarOffer = (a: Like, b: Like) => a.kind === b.kind && sameArea(
 
 export type Fx = Record<string, number>
 export const inr = (o: { price: number; currency: string }, fx: Fx = {}): number | null => o.currency === 'INR' ? o.price : fx[o.currency] ? Math.round(o.price * fx[o.currency]) : null
-export const shown = (o: { price: number; currency: string }) => o.currency === 'INR' ? money(o.price) : `${o.currency} ${o.price.toLocaleString('en-IN')}`
+export const shown = (o: { price: number; currency: string }) => money(o.price, o.currency)
 export const openDates = (o: Pick<Offer, 'departures'>, today = todayIST()) => o.departures.filter((d) => d.date >= today && d.seats !== 0)
 /** Out of date when its validity has passed, or every departure has left. */
 export const expired = (o: Pick<Offer, 'departures' | 'valid_to' | 'tour'>, today = todayIST()) => (!!o.valid_to && o.valid_to < today) || (o.departures.length > 0 && !openDates(o, today).length)

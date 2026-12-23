@@ -17,6 +17,7 @@ import { aiReady, draftTrip, parseLead, readOffers } from './ai'
 import { password } from './schemas'
 import { seedBase } from './seed'
 import { ALL_PERMISSIONS, DEFAULT_SETTINGS, type Me } from '../shared/types'
+import { currencyForPhone, currencyIn } from '../shared/currency'
 import { phoneDigits, todayIST, uid } from '../shared/format'
 
 const DAYS = 30
@@ -193,17 +194,18 @@ export function normaliseLead(raw: Row) {
   const flat = new Map<string, string>()
   for (const [k, v] of Object.entries(src)) if (['string', 'number'].includes(typeof v)) flat.set(k.toLowerCase().replace(/[^a-z0-9]/g, ''), String(v).trim())
   const g = (max: number, ...keys: string[]) => { for (const k of keys) { const v = flat.get(k); if (v) return v.slice(0, max) } return '' }
-  const n = (v: string, max: number) => { const x = parseInt(v.replace(/[,\s₹]/g, ''), 10); return Number.isFinite(x) && x >= 0 && x <= max ? x : null }
+  const n = (v: string, max: number) => { const x = parseInt(v.replace(/[,\s₹$€£]/g, ''), 10); return Number.isFinite(x) && x >= 0 && x <= max ? x : null }
   const day = g(40, 'traveldate', 'date', 'departuredate', 'checkin', 'startdate', 'dateoftravel'), iso = /^\d{4}-\d{2}-\d{2}/.test(day) ? day.slice(0, 10) : /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.test(day) ? day.replace(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/, (_, a, b, y) => `${y}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`) : null
   const utm_source = g(120, 'utmsource'), utm_medium = g(120, 'utmmedium'), known = ['Google Ads', 'Meta Ads', 'WhatsApp', 'Website', 'Email', 'Referral']
   const said = g(40, 'source', 'platform', 'leadsource'), paid = /cpc|paid|ads?|ppc/i.test(utm_medium)
   const source = google ? 'Google Ads' : known.find((k) => k.toLowerCase() === said.toLowerCase()) || (/facebook|instagram|meta|^(fb|ig)$/i.test(said || (paid || !utm_medium ? utm_source : '')) ? 'Meta Ads' : /google/i.test(utm_source) && paid ? 'Google Ads' : g(5, 'gclid') ? 'Google Ads' : g(5, 'fbclid') ? 'Meta Ads' : 'Website')
   const name = g(120, 'name', 'fullname', 'yourname', 'customername') || [g(60, 'firstname'), g(60, 'lastname')].filter(Boolean).join(' ')
+  const phone = g(30, 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber', 'whatsapp', 'tel', 'yourphone', 'userphone')
   const when = iso && !isNaN(+new Date(iso)) ? iso : null
   return {
-    name: name || 'Website visitor', phone: g(30, 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber', 'whatsapp', 'tel', 'yourphone', 'userphone'), email: g(160, 'email', 'emailaddress', 'youremail', 'useremail'), city: g(80, 'city', 'departurecity', 'from'),
+    name: name || 'Website visitor', phone, email: g(160, 'email', 'emailaddress', 'youremail', 'useremail'), city: g(80, 'city', 'departurecity', 'from'),
     destination: g(120, 'destination', 'package', 'tour', 'place', 'packagename', 'yourdestination'), service: serviceFrom(g(80, 'service', 'services', 'need', 'needs', 'interestedin', 'lookingfor', 'enquiryfor', 'enquirytype') || g(1500, 'message', 'comments', 'requirement', 'requirements')), travel_date: when, nights: n(g(6, 'nights', 'duration'), 90), adults: n(g(6, 'adults', 'pax', 'persons', 'travellers', 'travelers', 'noofpersons'), 500) || 2, children: n(g(6, 'children', 'kids'), 200) || 0,
-    budget: n(g(14, 'budget'), 1e10), message: [g(3800, 'message', 'comments', 'requirement', 'requirements', 'yourmessage', 'notes', 'enquiry'), day && !when ? `Travel date: ${day}` : ''].filter(Boolean).join('\n'),
+    budget: n(g(14, 'budget'), 1e10), currency: currencyIn(g(20, 'currency', 'budgetcurrency')) || currencyIn(g(40, 'budget')) || (g(14, 'budget') ? 'INR' : currencyForPhone(phone)), message: [g(3800, 'message', 'comments', 'requirement', 'requirements', 'yourmessage', 'notes', 'enquiry'), day && !when ? `Travel date: ${day}` : ''].filter(Boolean).join('\n'),
     source, utm_source, utm_medium, utm_campaign: g(160, 'utmcampaign', 'campaign', 'campaignname') || (google ? String(raw.campaign_id || '') : ''), page_url: g(500, 'pageurl', 'page', 'url'),
   }
 }

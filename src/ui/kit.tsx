@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Link } from 'react-router'
+import { curDigits, curSign } from '../../shared/currency'
 import { ArrowLeft, X, Loader2, Plus, Star } from 'lucide-react'
 import { LEAD_STATES, STATE_LABEL, type Brand, type LeadState, type SceneKey } from '../../shared/types'
 import { scene } from '../art/scenes'
@@ -18,9 +19,13 @@ export function Field({ label, hint, children, className = '' }: { label: string
 export function In({ label, hint, wrap, className = '', ...p }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string; wrap?: string }) { return <Field label={label} hint={hint} className={wrap}>{(id) => <input id={id} {...p} className={`field ${className}`} />}</Field> }
 export function Area({ label, hint, wrap, className = '', ...p }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; wrap?: string }) { return <Field label={label} hint={hint} className={wrap}>{(id) => <textarea id={id} rows={3} {...p} className={`field ${className}`} />}</Field> }
 export function Pick({ label, hint, wrap, children, className = '', ...p }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: string; wrap?: string }) { return <Field label={label} hint={hint} className={wrap}>{(id) => <select id={id} {...p} className={`field ${className}`}>{children}</select>}</Field> }
-/** Number box that shows Indian digit grouping while keeping a plain number in state. */
-export function Rupee({ label, value, onChange, wrap, hint, ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { label: string; value: number | null; onChange: (n: number) => void; wrap?: string; hint?: string }) {
-  return <Field label={label} className={wrap} hint={hint}>{(id) => <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3">₹</span><input id={id} inputMode="numeric" {...p} className="field pl-7 num" value={value ? value.toLocaleString('en-IN') : ''} placeholder="0" onChange={(e) => onChange(+e.target.value.replace(/\D/g, '').slice(0, 10) || 0)} /></div>}</Field>
+/** Box for an amount. Rupees are whole and grouped the Indian way; other currencies take small change too. */
+export function Rupee({ label, value, onChange, wrap, hint, cur = 'INR', ...p }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & { label: string; value: number | null; onChange: (n: number) => void; wrap?: string; hint?: string; cur?: string }) {
+  const dp = curDigits(cur), sign = curSign(cur).trim(), [typed, setTyped] = useState(''), num = (s: string) => +s || 0
+  // Keeps "12." and "12.50" as typed until the box loses focus.
+  const shown = typed && num(typed) === (value || 0) ? typed : value ? value.toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US', { maximumFractionDigits: dp }) : ''
+  const read = (s: string) => { if (!dp) return onChange(+s.replace(/\D/g, '').slice(0, 10) || 0); const t = (s.replace(/[^\d.]/g, '').match(new RegExp(`^\\d{0,10}(\\.\\d{0,${dp}})?`)) || [''])[0]; setTyped(t); onChange(num(t)) }
+  return <Field label={label} className={wrap} hint={hint}>{(id) => <div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink3">{sign}</span><input id={id} inputMode={dp ? 'decimal' : 'numeric'} placeholder="0" {...p} className="field num" style={{ paddingLeft: 18 + sign.length * 9.5 }} value={shown} onBlur={() => setTyped('')} onChange={(e) => read(e.target.value)} /></div>}</Field>
 }
 export function Num({ value, onChange, min = 0, max = 999, label, wrap }: { value: number; onChange: (n: number) => void; min?: number; max?: number; label: string; wrap?: string }) {
   const set = (n: number) => onChange(Math.min(max, Math.max(min, n)))

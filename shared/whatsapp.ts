@@ -1,5 +1,6 @@
-import { payText, type PayMethod } from './pay'
+import { payIn, payText, type PayMethod } from './pay'
 import type { Booking, Brand, ItineraryDoc } from './types'
+import { roundTo } from './currency'
 import { fmtDate, money, lines, plural } from './format'
 import { departurePrice, priceNote, priceOption, quoteTotal } from './pricing'
 import { asPriced, cabEnd, cabMore, cabRoute, flightMore, flightTitle, flightWhat, guestText, isBrochure, isGroup, KINDS, nextDay, partOrder, seatText, showsDates, sightMore, span, spanText, visaFacts } from './kinds'
@@ -44,7 +45,7 @@ export function waItinerary(full: ItineraryDoc, brand: Pick<Brand, 'name' | 'pho
   const departures = () => {
     if (!isGroup(full) || !showsDates(full)) return
     gap(); add(b(hi ? 'Group departure dates' : 'Departure dates'))
-    for (const d of full.group!.departures.filter((x) => x.date).slice(0, 8)) add(`${o.emoji ? '📌' : '•'} ${fmtDate(d.date, { weekday: true })}: ${seatText(d)}${showPrice && d.price ? `, ${money(departurePrice(doc, d))}` : ''}`)
+    for (const d of full.group!.departures.filter((x) => x.date).slice(0, 8)) add(`${o.emoji ? '📌' : '•'} ${fmtDate(d.date, { weekday: true })}: ${seatText(d)}${showPrice && d.price ? `, ${money(departurePrice(doc, d), doc.currency)}` : ''}`)
   }
   const hotels = () => {
     if (!doc.show.hotels) return
@@ -68,7 +69,7 @@ export function waItinerary(full: ItineraryDoc, brand: Pick<Brand, 'name' | 'pho
     gap(); add(b(solo ? 'Price per person' : multi ? 'Price options' : 'Price'))
     for (const x of doc.options) {
       const p = priceOption(doc, x); if (!p.total) continue
-      add(`${e('💰')}${multi ? x.name + ': ' : ''}${b(money(p.total))}${doc.adults + doc.children > 1 ? ` (${money(p.perPerson)} per person)` : ''}`)
+      add(`${e('💰')}${multi ? x.name + ': ' : ''}${b(money(p.total, doc.currency))}${doc.adults + doc.children > 1 ? ` (${money(p.perPerson, doc.currency)} per person)` : ''}`)
     }
     const n = priceNote(doc); if (n) add(`_${n}_`)
   }
@@ -137,38 +138,38 @@ export function waItinerary(full: ItineraryDoc, brand: Pick<Brand, 'name' | 'pho
 
 export function waPayment(bk: Booking, brand: Pick<Brand, 'name' | 'phone'>, o: WaOpts & { pay?: PayMethod[] }): string {
   const hi = o.lang === 'hinglish', e = (x: string) => (o.emoji ? x + ' ' : '')
-  const due = Math.max(0, bk.total - bk.paid), name = first(bk.customer)
+  const cur = bk.currency, pay = payIn(o.pay, cur), due = Math.max(0, roundTo(bk.total - bk.paid, cur)), name = first(bk.customer)
   const next = nextDue(bk)
   const out = [hi ? `Namaste${name ? ` ${name} ji` : ''}! ${o.emoji ? '🙏' : ''}`.trim() : `Hi${name ? ` ${name}` : ''}! ${o.emoji ? '👋' : ''}`.trim(), '']
   if (!due) {
     out.push(hi ? `Aapke ${b(bk.destination)} trip ka poora payment mil gaya hai. Dhanyavaad!` : `We have received the full payment for your ${b(bk.destination)} trip. Thank you!`)
   } else {
     out.push(hi ? `Aapke ${b(bk.destination)} trip ke payment ka reminder:` : `A reminder about the payment for your ${b(bk.destination)} trip:`, '')
-    out.push(`${e('🧾')}Total: ${money(bk.total)}`, `${e('✅')}${hi ? 'Mil gaya' : 'Received'}: ${money(bk.paid)}`, `${e('⏳')}${hi ? 'Baaki' : 'Balance'}: ${b(money(due))}`)
-    if (next) out.push('', hi ? `Agla payment ${b(money(next.amount))}${next.due ? ` ${b(fmtDate(next.due))} tak` : ''} karna hai.` : `Next instalment: ${b(money(next.amount))}${next.due ? ` by ${b(fmtDate(next.due))}` : ''}.`)
-    if (o.pay?.length) { out.push('', hi ? 'Aap aise pay kar sakte hain:' : 'You can pay in any of these ways:'); for (const m of o.pay) out.push('', ...payText(m, b)) }
+    out.push(`${e('🧾')}Total: ${money(bk.total, cur)}`, `${e('✅')}${hi ? 'Mil gaya' : 'Received'}: ${money(bk.paid, cur)}`, `${e('⏳')}${hi ? 'Baaki' : 'Balance'}: ${b(money(due, cur))}`)
+    if (next) out.push('', hi ? `Agla payment ${b(money(next.amount, cur))}${next.due ? ` ${b(fmtDate(next.due))} tak` : ''} karna hai.` : `Next instalment: ${b(money(next.amount, cur))}${next.due ? ` by ${b(fmtDate(next.due))}` : ''}.`)
+    if (pay.length) { out.push('', hi ? 'Aap aise pay kar sakte hain:' : 'You can pay in any of these ways:'); for (const m of pay) out.push('', ...payText(m, b)) }
   }
   out.push('', ...(o.agent ? [o.agent] : []), b(brand.name) + (brand.phone ? `  ${brand.phone}` : ''))
   return out.join('\n')
 }
 
 /** Walks the schedule, using up what has been paid, and returns the first unpaid instalment. */
-export function nextDue(bk: Pick<Booking, 'schedule' | 'paid' | 'total'>): { label: string; amount: number; due: string } | null {
+export function nextDue(bk: Pick<Booking, 'schedule' | 'paid' | 'total' | 'currency'>): { label: string; amount: number; due: string } | null {
   let left = bk.paid
   for (const s of bk.schedule || []) {
-    if (left >= s.amount) { left -= s.amount; continue }
-    return { label: s.label, amount: s.amount - left, due: s.due }
+    if (left >= s.amount - 0.005) { left -= s.amount; continue }
+    return { label: s.label, amount: roundTo(s.amount - left, bk.currency), due: s.due }
   }
-  const bal = bk.total - bk.paid
+  const bal = roundTo(bk.total - bk.paid, bk.currency)
   return bal > 0 ? { label: 'Balance', amount: bal, due: '' } : null
 }
 
 /** Short notes that carry a link: an invoice or a feedback form. */
-export function waLink(kind: 'invoice' | 'feedback', o: { lang: WaLang; name: string; destination: string; link: string; brand: Pick<Brand, 'name' | 'phone'>; agent?: string; number?: string; total?: number }): string {
+export function waLink(kind: 'invoice' | 'feedback', o: { lang: WaLang; name: string; destination: string; link: string; brand: Pick<Brand, 'name' | 'phone'>; agent?: string; number?: string; total?: number; currency?: string }): string {
   const hi = o.lang === 'hinglish', n = first(o.name), d = o.destination ? ` ${b(o.destination)}` : ''
   const hello = hi ? `Namaste${n ? ` ${n} ji` : ''}! 🙏` : `Hi${n ? ` ${n}` : ''}! 👋`
   const text = kind === 'invoice'
-    ? hi ? `Aapke${d} trip ka invoice ${b(o.number || '')} (${money(o.total || 0)}) yahan hai:` : `Here is invoice ${b(o.number || '')} for your${d} trip (${money(o.total || 0)}):`
+    ? hi ? `Aapke${d} trip ka invoice ${b(o.number || '')} (${money(o.total || 0, o.currency)}) yahan hai:` : `Here is invoice ${b(o.number || '')} for your${d} trip (${money(o.total || 0, o.currency)}):`
     : hi ? `Umeed hai aapka${d} trip achha raha. Do minute nikaal kar bata dijiye kaisa laga:` : `Welcome back! We hope you enjoyed your${d} trip. Could you take two minutes to tell us how it went?`
   return [hello, '', text, o.link, '', ...(o.agent ? [o.agent] : []), b(o.brand.name) + (o.brand.phone ? `  ${o.brand.phone}` : '')].join('\n')
 }

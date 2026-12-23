@@ -1,4 +1,5 @@
 import { buildFromDestination, emptyDoc, findDestination, newDay, staysFrom } from './destinations'
+import { tidy } from './currency'
 import { addDays, plural, uid } from './format'
 import { areaOf, sameArea } from './places'
 import { newCab, newFlight, newQuote, newSight, newVisa } from './services'
@@ -89,11 +90,14 @@ export function addOffer(doc0: ItineraryDoc, costing0: Costing | undefined, o: O
   const use: UseWith = { ...w, markup, adults: Math.max(1, doc.adults), children: doc.children, nights: slot || (o.kind === 'hotels' ? doc.options[0].hotels.length ? 1 : doc.nights || 1 : doc.nights) }, p = priceFor(o, use)
   if (!p) checks.push(o.price ? `The rate is in ${o.currency}. Add an exchange rate in Vendors to price it.` : 'The vendor’s message had no price.')
   else {
+    // Vendor rates are worked out in rupees, then put into the quote's own currency.
+    const own = (n: number) => (doc.currency === 'INR' ? n : doc.rate ? tidy(n / doc.rate, doc.currency) : 0)
+    if (!own(p.total)) checks.push(`Set an exchange rate for ${doc.currency} on this quote, then add the price.`)
     costing.items.push(costRow(o, p.cost))
     if (o.kind !== 'package') for (const x of doc.options) {
-      if (doc.price_mode === 'items') x.lines = [...(x.lines || []), { id: uid(), label: guestTitle(o.title), amount: p.total }]
-      else if (doc.price_mode === 'total') { if (x.total) x.total += p.total }
-      else if (x.adult) { if (o.unit === 'person') { x.adult += p.adult; if (x.child) x.child += p.child } else x.adult += Math.ceil(p.total / use.adults) }
+      if (doc.price_mode === 'items') x.lines = [...(x.lines || []), { id: uid(), label: guestTitle(o.title), amount: own(p.total) }]
+      else if (doc.price_mode === 'total') { if (x.total) x.total += own(p.total) }
+      else if (x.adult) { if (o.unit === 'person') { x.adult += own(p.adult); if (x.child) x.child += own(p.child) } else x.adult += own(Math.ceil(p.total / use.adults)) }
     }
   }
   if (o.kind !== 'package') put(doc, o, use, doc.start_date); else checks.push('Only the cost was added. The plan and price are unchanged.')

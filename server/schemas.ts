@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { gstinProblem, stateName } from '../shared/invoice'
+import { gstinProblem, placeName, stateName } from '../shared/invoice'
+import { CURRENCIES, isForeign } from '../shared/currency'
 import { payName, payProblem } from '../shared/pay'
 import { KIND_KEYS, PART_KEYS } from '../shared/kinds'
 import { ALL_PERMISSIONS, PRIORITIES, STAGES, type Kind, type Part } from '../shared/types'
@@ -9,10 +10,13 @@ const txt = (max: number) => s(max).default('')
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().or(z.literal('').transform(() => null))
 const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max)
 const amt = z.coerce.number().min(0).max(1e10)
+const currency = z.enum(CURRENCIES as [string, ...string[]])
+const rate = z.coerce.number().min(0).max(10000)
+const NO_RATE = 'Add the exchange rate for this currency.'
 
 export const leadFields = z.object({
   brand_id: s(40).min(1), name: s(120).min(1, 'Enter the guest’s name'), phone: s(30), email: s(160), city: s(80), destination: s(120),
-  travel_date: date, service: z.enum(KIND_KEYS as [Kind, ...Kind[]]), nights: int(0, 90).nullable(), adults: int(0, 500), children: int(0, 200), budget: amt.nullable(),
+  travel_date: date, service: z.enum(KIND_KEYS as [Kind, ...Kind[]]), nights: int(0, 90).nullable(), adults: int(0, 500), children: int(0, 200), budget: amt.nullable(), currency,
   status: z.enum(STAGES), priority: z.enum(PRIORITIES), source: s(40), message: s(4000), owner_id: s(40).nullable(),
   lost_reason: s(80), value: amt, utm_source: s(120), utm_medium: s(120), utm_campaign: s(160), page_url: s(500),
 }).partial()
@@ -48,10 +52,11 @@ export const docSchema = z.object({
   files: z.array(fileSchema).max(20).default([]), order: z.array(z.enum(PART_KEYS as [Part, ...Part[]])).max(6).default([]),
   inclusions: strs(40), exclusions: strs(40), notes: strs(40), payment_terms: txt(3000), cancellation: txt(3000),
   pictures: z.enum(['photo', 'art']).default('photo'), credits: z.record(id, s(300)).optional(),
+  currency: currency.default('INR'), rate: rate.default(1),
   price_mode: z.enum(['per_person', 'total', 'items']).default('per_person'), discount: amt.default(0), gst_mode: z.enum(['extra', 'included', 'none']).default('extra'),
   gst_pct: z.coerce.number().min(0).max(50).default(5), tcs_pct: z.coerce.number().min(0).max(50).default(0),
   show: z.object({ price: z.boolean(), breakup: z.boolean(), hotels: z.boolean(), flights: z.boolean(), terms: z.boolean(), bank: z.boolean(), dayArt: z.boolean() }),
-})
+}).refine((d) => !isForeign(d.currency) || d.rate > 0, NO_RATE)
 export const costingSchema = z.object({ items: z.array(z.object({ id, label: txt(120), amount: amt.default(0) })).max(60), markup_pct: z.coerce.number().min(-100).max(500) })
 export const theme = z.enum(['essential', 'postcard', 'signature', 'maharaja', 'wilderness'])
 
@@ -74,24 +79,25 @@ export const settingsSchema = z.object({
   company_name: s(80).min(1), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), quote_valid_days: int(1, 180), first_response_mins: int(1, 10000),
   legal_name: s(120), gstin, address: s(400), state: stateCode, sac: s(8), invoice_note: s(600),
 }).partial()
-const payMethod = z.object({ id, kind: z.enum(['bank', 'upi', 'link', 'other']), label: txt(60), on: z.boolean(), holder: txt(120), bank: txt(80), branch: txt(80), account: txt(40), type: txt(40), ifsc: txt(20), swift: txt(20), upi: txt(80), url: txt(400), note: txt(400) }).superRefine((m, c) => { const e = payProblem(m); if (e) c.addIssue({ code: 'custom', message: `${payName(m)}: ${e}` }) })
+const payMethod = z.object({ id, kind: z.enum(['bank', 'upi', 'link', 'other']), label: txt(60), on: z.boolean(), holder: txt(120), bank: txt(80), branch: txt(80), account: txt(40), type: txt(40), ifsc: txt(20), swift: txt(20), upi: txt(80), url: txt(400), note: txt(400), iban: txt(42), abroad: z.boolean().default(false) }).superRefine((m, c) => { const e = payProblem(m); if (e) c.addIssue({ code: 'custom', message: `${payName(m)}: ${e}` }) })
 export const paySchema = z.object({ pay: z.array(payMethod).max(40) })
 export const taskSchema = z.object({ lead_id: id.nullable(), owner_id: id, title: s(200).min(1), type: s(20), due_at: z.string().datetime({ offset: true }), done: z.boolean() }).partial()
 export const bookingSchema = z.object({
   lead_id: id.nullable(), itinerary_id: id.nullable(), brand_id: id, owner_id: id.nullable(), customer: s(120).min(1), phone: s(30), email: s(160), destination: s(120), start_date: date, end_date: date,
-  total: amt, cost: amt, status: z.enum(['confirmed', 'travelling', 'completed', 'cancelled']), notes: s(4000),
+  currency, fx: rate.refine((n) => n > 0, NO_RATE), total: amt, cost: amt, status: z.enum(['confirmed', 'travelling', 'completed', 'cancelled']), notes: s(4000),
   travellers: z.array(z.object({ id, name: txt(120), born: txt(10), passport: txt(20), expires: txt(10), note: txt(200), ok: z.boolean().default(false) })).max(100), bills: z.array(z.object({ id, vendor: txt(120), item: txt(160), amount: amt, due: txt(10), paid_on: txt(10), ref: txt(80) })).max(60),
   schedule: z.array(z.object({ id, label: txt(80), amount: amt, due: txt(10) })).max(12),
 }).partial()
-export const paymentSchema = z.object({ amount: z.coerce.number().positive('Enter an amount').max(1e10), mode: s(40), account: txt(80), reference: txt(80), paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: txt(300) })
+export const paymentSchema = z.object({ amount: z.coerce.number().positive('Enter an amount').max(1e10), inr: amt.optional(), mode: s(40), account: txt(80), reference: txt(80), paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: txt(300) })
 export const campaignSchema = z.object({ brand_id: id, name: s(120).min(1), utm_campaign: s(160).min(1), platform: s(40), spend: amt, start_date: date, end_date: date, active: z.boolean() }).partial()
 export const password = z.string().min(8, 'Use at least 8 characters').max(200)
 
-const party = z.object({ name: txt(160), address: txt(500), state: stateCode.default(''), gstin: gstin.default(''), phone: txt(40), email: txt(160) })
+const place = s(2).refine((x) => !x || !!placeName(x), 'Choose a place from the list.')
+const party = z.object({ name: txt(160), address: txt(500), state: place.default(''), gstin: gstin.default(''), phone: txt(40), email: txt(160) })
 export const invoiceSchema = z.object({
   kind: z.enum(['proforma', 'tax', 'credit']), brand_id: id, booking_id: id.nullable(), issued_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the invoice date.'),
   doc: z.object({
-    seller: party, buyer: party, lines: z.array(z.object({ id, label: txt(200), detail: txt(400), sac: txt(8), qty: z.coerce.number().min(0).max(1e5), rate: z.coerce.number().min(0).max(1e10) })).max(40), discount: amt,
+    seller: party, buyer: party, lines: z.array(z.object({ id, label: txt(200), detail: txt(400), sac: txt(8), qty: z.coerce.number().min(0).max(1e5), rate: z.coerce.number().min(0).max(1e10) })).max(40), currency: currency.default('INR'), rate: rate.default(1), discount: amt,
     gst_mode: z.enum(['included', 'extra', 'none']), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), trip: txt(300), note: txt(1000), due_on: txt(10), received: amt, show_pay: z.boolean(), against: txt(40), against_date: txt(10),
   }),
 })
@@ -107,5 +113,8 @@ export const mailSchema = z.object({
   files: z.array(z.object({ name: s(120).min(1), data: z.string().max(6e6).regex(/^[A-Za-z0-9+/=]*$/) })).max(3).default([]),
 })
 
+/** Rupees for one unit: what we pay vendors, and what we count when a guest pays us. */
+const rates = z.record(z.string().max(3), rate).transform((r) => Object.fromEntries(Object.entries(r).filter(([k, v]) => k !== 'INR' && v > 0 && CURRENCIES.includes(k))))
+export const ratesSchema = z.object({ fx: rates, fx_in: rates.optional(), markup: z.coerce.number().min(0).max(300).optional() })
 export const textsSchema = z.object({ texts: z.array(z.object({ id, name: s(80).min(1), use: z.enum(['lead', 'quote', 'pay', 'trip', 'after']), on: z.boolean(), en: s(2000).min(1), hi: s(2000) })).max(120) })
 export const plansSchema = z.object({ plans: z.array(z.object({ id: z.enum(['lead', 'quote', 'booking']), on: z.boolean(), steps: z.array(z.object({ id, days: int(-365, 730), type: z.enum(['call', 'whatsapp', 'email']), text: txt(60), title: s(120).min(1), from: z.enum(['due', 'start', 'end']).optional() })).max(20) })).max(3) })

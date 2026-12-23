@@ -20,11 +20,11 @@ const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileRea
 export const Preview = ({ html, className = '' }: { html: string; className?: string }) => <iframe title="Email preview" sandbox="" srcDoc={html} className={`w-full rounded-xl border border-line bg-white ${className}`} />
 
 function factsOf(a: EmailAbout, it: Itinerary | undefined, me: { name: string; phone: string }): EmailFacts {
-  const { booking: b, lead: l, invoice: i, brand } = a, doc = it?.doc, sp = doc && span(doc), from = b?.start_date || sp?.start || l?.travel_date || '', to = b?.end_date || sp?.end || '', due = b && nextDue(b), n = l?.nights, price = doc ? quoteTotal(doc) : 0
+  const { booking: b, lead: l, invoice: i, brand } = a, doc = it?.doc, sp = doc && span(doc), from = b?.start_date || sp?.start || l?.travel_date || '', to = b?.end_date || sp?.end || '', due = b && nextDue(b), n = l?.nights, price = doc ? quoteTotal(doc) : 0, cur = i?.doc.currency || b?.currency || 'INR', m = (n: number) => money(n, cur)
   return {
     guest: (b?.customer || l?.name || doc?.customer || i?.doc.buyer.name || '').trim().split(/\s+/)[0], destination: b?.destination || doc?.destination || l?.destination || '', trip_title: doc?.title || '', dates: from ? [fmtDate(from), to && to !== from && fmtDate(to)].filter(Boolean).join(' to ') : '', start_date: fmtDate(from),
-    duration: doc ? lengthText(doc) : n ? `${plural(n, 'night')}, ${plural(n + 1, 'day')}` : '', travellers: doc ? pax(doc.adults, doc.children) : l ? pax(l.adults, l.children) : '', price: price ? money(price) : '',
-    total: i ? money(i.total) : b ? money(b.total) : '', paid: i ? money(i.doc.received) : b ? money(b.paid) : '', balance: i ? money(Math.max(0, i.total - i.doc.received)) : b ? money(Math.max(0, b.total - b.paid)) : '', due_amount: due ? money(due.amount) : '', due_date: due ? fmtDate(due.due) : '',
+    duration: doc ? lengthText(doc) : n ? `${plural(n, 'night')}, ${plural(n + 1, 'day')}` : '', travellers: doc ? pax(doc.adults, doc.children) : l ? pax(l.adults, l.children) : '', price: price ? money(price, doc!.currency) : '',
+    total: i ? m(i.total) : b ? m(b.total) : '', paid: i ? m(i.doc.received) : b ? m(b.paid) : '', balance: i ? m(Math.max(0, i.total - i.doc.received)) : b ? m(Math.max(0, b.total - b.paid)) : '', due_amount: due ? m(due.amount) : '', due_date: due ? fmtDate(due.due) : '',
     booking_no: b ? `${brand.quote_prefix}-${b.ref}` : '', invoice_no: i?.number || '', website: brand.name, agent: me.name, agent_phone: me.phone || brand.phone,
   }
 }

@@ -5,6 +5,7 @@ import { ArrowRight, Check, ChevronDown, ClipboardPaste, Download, FileSpreadshe
 import { STAGE_LABEL, STAGES, type Stage } from '../../shared/types'
 import { detectPlatform, guessTargets, headerRow, norm, orders, readRow, readStage, TARGETS, type ReadRow, type Target } from '../../shared/exchange'
 import { parseDelimited, toCsv } from '../../shared/xlsx'
+import { rateFor } from '../../shared/currency'
 import type { Order } from '../../shared/dates'
 import { fmtDate, num, plural, todayIST } from '../../shared/format'
 import { KINDS } from '../../shared/kinds'
@@ -28,7 +29,7 @@ function makeSheet(t: Table): Sheet | null {
 }
 
 export default function ImportLeads() {
-  const { brands, users, me, can } = useApp(), qc = useQueryClient(), input = useRef<HTMLInputElement>(null)
+  const { brands, users, me, can, settings } = useApp(), qc = useQueryClient(), input = useRef<HTMLInputElement>(null)
   const active = brands.filter((b) => b.active && (me.all_brands || me.brand_ids.includes(b.id))), team = users.filter((u) => u.active)
   const [sheets, setSheets] = useState<Sheet[]>([]), [over, setOver] = useState(false), [reading, setReading] = useState(false), [paste, setPaste] = useState<string | null>(null)
   const [brand, setBrand] = useState(active[0]?.id || ''), [owner, setOwner] = useState(can('leads.assign') ? 'share' : me.id), [dup, setDup] = useState<'fill' | 'skip' | 'add'>('fill'), [stages, setStages] = useState<Record<string, Stage>>({})
@@ -48,7 +49,7 @@ export default function ImportLeads() {
     const who = (n: string) => { const k = n.trim().toLowerCase(); return k ? team.find((u) => u.name.toLowerCase() === k) || team.find((u) => u.name.split(' ')[0].toLowerCase() === k) : undefined }
     const out: Ready[] = [], sites = new Map<string, number>(), people = new Map<string, number>(); let blank = 0
     for (const s of sheets) s.rows.forEach((cells, i) => {
-      const r = readRow(cells, s.map, s.head, { travel: s.travel, created: s.created, stages }); if (r.empty) { blank++; return }
+      const r = readRow(cells, s.map, s.head, { travel: s.travel, created: s.created, stages, rate: (c) => rateFor(c, settings) }); if (r.empty) { blank++; return }
       const b = find(r.website), brand_id = b?.id || brand, u = can('leads.assign') ? who(r.owner) : undefined, ok = u && (u.all_brands || u.brand_ids.includes(brand_id))
       if (r.website && !b) sites.set(r.website, (sites.get(r.website) || 0) + 1)
       if (r.owner && !ok && can('leads.assign')) people.set(r.owner, (people.get(r.owner) || 0) + 1)

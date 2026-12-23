@@ -1,15 +1,16 @@
-import { payFor } from '../shared/pay'
+import { payFor, payIn } from '../shared/pay'
+import { inCurrency, rupees } from '../shared/currency'
 import { z } from 'zod'
 import { insert, setClause, Where, type Q, type Row } from './db'
 import { audit, body, brandOut, can, fail, getBooking, getItinerary, getLead, log, need, needBrand, router, scope, type C } from './ctx'
 import { bookingSchema, costingSchema, docSchema, fileSchema, paymentSchema, theme } from './schemas'
-import { quoteTotal } from '../shared/pricing'
+import { worth } from '../shared/pricing'
 import type { Brand, Costing, DocFile, ItineraryDoc, Settings } from '../shared/types'
 import { combine } from '../shared/combine'
 import { emptyDoc } from '../shared/destinations'
 import { KIND_KEYS } from '../shared/kinds'
 import { readPdf } from './files'
-import { uid } from '../shared/format'
+import { money, moneyBoth, uid } from '../shared/format'
 import { allow, token } from './auth'
 import { planBooking, startPlan, stopPlans } from './follow'
 import { fetchPhoto, searchPhotos } from './photos'
@@ -28,7 +29,7 @@ itineraries.get('/', async (c) => {
   if (KIND_KEYS.includes(q.kind as never)) w.and(`i.doc->>'kind' = ${w.p(q.kind)}`)
   if (q.tour === 'group' || q.tour === 'private') w.and(`i.doc->>'tour' = ${w.p(q.tour)}`)
   if (q.q) { const like = w.p(`%${q.q.replace(/[\\%_]/g, '\\$&')}%`); w.and(`(i.title ILIKE ${like} OR i.destination ILIKE ${like} OR l.name ILIKE ${like} OR i.doc->>'customer' ILIKE ${like})`) }
-  const { rows } = await c.get('db').query(`SELECT i.id, i.ref, i.brand_id, i.lead_id, i.owner_id, i.title, i.destination, i.status, i.theme, i.total, i.share_token, i.view_count, i.last_viewed_at, i.updated_at, i.created_at, i.is_template,
+  const { rows } = await c.get('db').query(`SELECT i.id, i.ref, i.brand_id, i.lead_id, i.owner_id, i.title, i.destination, i.status, i.theme, i.total, i.currency, i.fx, i.share_token, i.view_count, i.last_viewed_at, i.updated_at, i.created_at, i.is_template,
     i.doc->>'scene' AS scene, i.doc->>'cover_media_id' AS cover_media_id, i.doc->>'pictures' AS pictures, (i.doc->>'nights')::int AS nights, i.doc->>'start_date' AS start_date, i.doc->>'kind' AS kind, i.doc->>'tour' AS tour, i.doc->>'customer' AS customer, l.name AS lead_name
     FROM itineraries i LEFT JOIN leads l ON l.id = i.lead_id ${w.sql} ORDER BY i.updated_at DESC LIMIT 200`, w.params)
   return c.json({ itineraries: rows })
@@ -51,7 +52,7 @@ async function check(c: C, d: z.infer<typeof save>) {
 }
 itineraries.post('/', async (c) => {
   const d = await body(c, save), me = c.get('me'); await check(c, d)
-  const row: Row = { id: uid(), brand_id: d.brand_id, lead_id: d.is_template ? null : d.lead_id, owner_id: me.id, title: d.doc.title, destination: d.doc.destination, theme: d.theme, doc: JSON.stringify(d.doc), total: quoteTotal(d.doc as ItineraryDoc), is_template: d.is_template }
+  const row: Row = { id: uid(), brand_id: d.brand_id, lead_id: d.is_template ? null : d.lead_id, owner_id: me.id, title: d.doc.title, destination: d.doc.destination, theme: d.theme, doc: JSON.stringify(d.doc), ...worth(d.doc as ItineraryDoc), is_template: d.is_template }
   if (d.costing && can(me, 'costing.view')) row.costing = JSON.stringify(d.costing)
   const r = await c.get('db').tx(async (q) => {
     const x = await insert(q, 'itineraries', row)
@@ -67,11 +68,11 @@ itineraries.post('/combine', async (c) => {
   const lead = d.lead_id ? await getLead(c, d.lead_id) : null, rows: Row[] = []
   for (const id of new Set(d.ids)) rows.push(await getItinerary(c, id))
   const brand = brandOut((await db.query('SELECT * FROM brands WHERE id = $1', [d.brand_id])).rows[0]) as unknown as Brand, settings = (await db.query('SELECT data FROM settings WHERE id = 1')).rows[0].data as Settings
-  const base = emptyDoc(brand, settings); if (lead) Object.assign(base, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '', destination: lead.destination })
+  const base = inCurrency(emptyDoc(brand, settings), lead?.currency, settings); if (lead) Object.assign(base, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '', destination: lead.destination })
   const made = combine(rows.map((r) => ({ doc: docSchema.parse(r.doc) as ItineraryDoc, costing: r.costing as Costing })), base, d.files as DocFile[]); if (d.title) made.doc.title = d.title
   const doc = docSchema.parse(made.doc) as ItineraryDoc
   const r = await db.tx(async (q) => {
-    const x = await insert(q, 'itineraries', { id: uid(), brand_id: d.brand_id, lead_id: d.lead_id, owner_id: me.id, title: doc.title, destination: doc.destination, theme: d.theme, doc: JSON.stringify(doc), costing: JSON.stringify(made.costing), total: quoteTotal(doc), is_template: false })
+    const x = await insert(q, 'itineraries', { id: uid(), brand_id: d.brand_id, lead_id: d.lead_id, owner_id: me.id, title: doc.title, destination: doc.destination, theme: d.theme, doc: JSON.stringify(doc), costing: JSON.stringify(made.costing), ...worth(doc), is_template: false })
     if (x.lead_id) await log(q, x.lead_id, me.id, 'itinerary', `Combined ${rows.length} quotes into “${doc.title || 'Untitled'}”`)
     return x
   })
@@ -80,11 +81,11 @@ itineraries.post('/combine', async (c) => {
 itineraries.put('/:id', async (c) => {
   const cur = await getItinerary(c, c.req.param('id')), d = await body(c, save.extend({ version: z.number().int() })); await check(c, d)
   if (cur.is_template) need(c, 'templates.manage')
-  const w = new Where(), total = quoteTotal(d.doc as ItineraryDoc)
-  const p: Row = { brand_id: d.brand_id, lead_id: d.lead_id, title: d.doc.title, destination: d.doc.destination, theme: d.theme, doc: JSON.stringify(d.doc), total }
+  const w = new Where()
+  const p: Row = { brand_id: d.brand_id, lead_id: d.lead_id, title: d.doc.title, destination: d.doc.destination, theme: d.theme, doc: JSON.stringify(d.doc), ...worth(d.doc as ItineraryDoc) }
   if (d.costing && can(c.get('me'), 'costing.view')) p.costing = JSON.stringify(d.costing)
-  const set = setClause(w, p, ['brand_id', 'lead_id', 'title', 'destination', 'theme', 'doc', 'total', 'costing'])
-  const { rows } = await c.get('db').query(`UPDATE itineraries SET ${set.join(', ')}, version = version + 1, updated_at = now() WHERE id = ${w.p(cur.id)} AND version = ${w.p(d.version)} RETURNING version, updated_at, total`, w.params)
+  const set = setClause(w, p, ['brand_id', 'lead_id', 'title', 'destination', 'theme', 'doc', 'total', 'currency', 'fx', 'costing'])
+  const { rows } = await c.get('db').query(`UPDATE itineraries SET ${set.join(', ')}, version = version + 1, updated_at = now() WHERE id = ${w.p(cur.id)} AND version = ${w.p(d.version)} RETURNING version, updated_at, total, currency, fx`, w.params)
   if (!rows[0]) fail(409, 'Someone else changed this itinerary while you had it open. Reload to see their version.')
   return c.json(rows[0])
 })
@@ -98,11 +99,13 @@ itineraries.post('/:id/copy', async (c) => {
   if (d.as_template) need(c, 'templates.manage')
   if (d.brand_id) needBrand(c, d.brand_id)
   const lead = d.lead_id ? await getLead(c, d.lead_id) : null
-  const doc = { ...r.doc }
+  let doc = docSchema.parse(r.doc) as ItineraryDoc
   if (d.as_template || r.is_template) Object.assign(doc, { customer: lead?.name || '', start_date: lead?.travel_date || '' })
   if (lead) Object.assign(doc, { customer: lead.name, adults: lead.adults, children: lead.children, start_date: lead.travel_date || '' })
+  // The copy is for this guest, so it takes their currency.
+  if (lead) doc = inCurrency(doc, lead.currency, (await c.get('db').query('SELECT data FROM settings WHERE id = 1')).rows[0]?.data || {})
   if (!d.as_template && !r.is_template && !lead) doc.title = `${doc.title} (copy)`
-  const x = await insert(c.get('db'), 'itineraries', { id: uid(), brand_id: d.brand_id || lead?.brand_id || r.brand_id, lead_id: d.as_template ? null : lead?.id || (r.is_template ? null : r.lead_id), owner_id: me.id, title: doc.title, destination: r.destination, theme: r.theme, doc: JSON.stringify(doc), costing: JSON.stringify(r.costing), total: quoteTotal(doc), is_template: d.as_template })
+  const x = await insert(c.get('db'), 'itineraries', { id: uid(), brand_id: d.brand_id || lead?.brand_id || r.brand_id, lead_id: d.as_template ? null : lead?.id || (r.is_template ? null : r.lead_id), owner_id: me.id, title: doc.title, destination: r.destination, theme: r.theme, doc: JSON.stringify(doc), costing: JSON.stringify(r.costing), ...worth(doc), is_template: d.as_template })
   return c.json(strip(c, x))
 })
 /** Marks a quote as sent, moves the lead forward and books a follow-up. */
@@ -114,7 +117,7 @@ async function markSent(q: Q, c: C, r: Row, channel: string) {
   if (!recent) await log(q, r.lead_id, me.id, 'sent', `Sent “${r.title}” by ${channel}`)
   const l = (await q.query('SELECT status, name, owner_id FROM leads WHERE id = $1', [r.lead_id])).rows[0]
   if (l.status === 'new' || l.status === 'contacted') { await q.query(`UPDATE leads SET status = 'quoted' WHERE id = $1`, [r.lead_id]); await log(q, r.lead_id, me.id, 'stage', 'Moved to Quote sent') }
-  await q.query(`UPDATE leads SET value = CASE WHEN $2 > 0 THEN $2 ELSE value END, first_response_at = COALESCE(first_response_at, now()), last_activity_at = now(), updated_at = now() WHERE id = $1`, [r.lead_id, r.total])
+  await q.query(`UPDATE leads SET value = CASE WHEN $2 > 0 THEN $2 ELSE value END, first_response_at = COALESCE(first_response_at, now()), last_activity_at = now(), updated_at = now() WHERE id = $1`, [r.lead_id, rupees(r.total, r.fx)])
   if (!recent && ['new', 'contacted', 'quoted'].includes(l.status)) await startPlan(q, 'quote', { id: r.lead_id, owner_id: l.owner_id }, me.id)
 }
 itineraries.post('/:id/sent', async (c) => {
@@ -145,7 +148,7 @@ publicTrip.get('/:token', async (c) => {
   const b = brandOut({ id: '', slug: r.slug, name: r.bname, domain: r.bdomain, data: r.bdata, active: true })
   const doc = await withSeats(c.get('db'), { ...docSchema.parse(r.doc) } as ItineraryDoc)
   if (!doc.show.price) Object.assign(doc, { options: doc.options.map((o) => ({ ...o, adult: 0, child: 0, total: 0, lines: [] })), discount: 0, group: doc.group && { ...doc.group, rates: [], departures: doc.group.departures.map((x) => ({ ...x, price: 0 })) } })
-  const pub = { name: b.name, domain: b.domain, tagline: b.tagline, color: b.color, accent: b.accent, logo_id: b.logo_id, scene: b.scene, phone: b.phone, whatsapp: b.whatsapp, email: b.email, address: b.address, gstin: b.gstin, terms: b.terms, quote_prefix: b.quote_prefix, pay: doc.show.bank ? payFor((await c.get('db').query('SELECT data FROM settings WHERE id = 1')).rows[0]?.data.pay, b.pay_ids) : [] }
+  const pub = { name: b.name, domain: b.domain, tagline: b.tagline, color: b.color, accent: b.accent, logo_id: b.logo_id, scene: b.scene, phone: b.phone, whatsapp: b.whatsapp, email: b.email, address: b.address, gstin: b.gstin, terms: b.terms, quote_prefix: b.quote_prefix, pay: doc.show.bank ? payIn(payFor((await c.get('db').query('SELECT data FROM settings WHERE id = 1')).rows[0]?.data.pay, b.pay_ids), doc.currency) : [] }
   return c.json({ ref: r.ref, theme: r.theme, status: r.status, accepted_at: r.accepted_at, doc, brand: pub, agent: { name: r.agent || '', phone: r.agent_phone || '' } })
 })
 publicTrip.post('/:token/respond', async (c) => {
@@ -217,12 +220,13 @@ bookings.post('/', async (c) => {
     delete d.bills
     d.cost = (it?.costing?.items || []).reduce((s: number, i: Row) => s + (+i.amount || 0), 0)
   }
+  const cur = d.currency || 'INR', fx = cur === 'INR' ? 1 : d.fx || fail(400, 'Add the exchange rate for this booking.')
   const r = await c.get('db').tx(async (q) => {
-    const x = await insert(q, 'bookings', { ...d, id: uid(), owner_id: lead?.owner_id || me.id, schedule: JSON.stringify(d.schedule || []), travellers: JSON.stringify(d.travellers || []), bills: JSON.stringify(d.bills || []) })
+    const x = await insert(q, 'bookings', { ...d, currency: cur, fx, id: uid(), owner_id: lead?.owner_id || me.id, schedule: JSON.stringify(d.schedule || []), travellers: JSON.stringify(d.travellers || []), bills: JSON.stringify(d.bills || []) })
     if (lead) {
       await stopPlans(q, lead.id)
-      await q.query(`UPDATE leads SET status = 'won', value = $2, closed_at = now(), last_activity_at = now(), updated_at = now(), first_response_at = COALESCE(first_response_at, now()) WHERE id = $1`, [lead.id, d.total])
-      await log(q, lead.id, me.id, 'booked', `Booking confirmed for ₹${Math.round(d.total).toLocaleString('en-IN')}`)
+      await q.query(`UPDATE leads SET status = 'won', value = $2, closed_at = now(), last_activity_at = now(), updated_at = now(), first_response_at = COALESCE(first_response_at, now()) WHERE id = $1`, [lead.id, rupees(d.total, fx)])
+      await log(q, lead.id, me.id, 'booked', `Booking confirmed for ${moneyBoth(d.total, cur, fx)}`)
     }
     if (d.itinerary_id) await q.query(`UPDATE itineraries SET status = 'accepted', accepted_at = COALESCE(accepted_at, now()) WHERE id = $1`, [d.itinerary_id])
     await planBooking(q, x.id); return x
@@ -232,7 +236,9 @@ bookings.post('/', async (c) => {
 bookings.patch('/:id', async (c) => {
   need(c, 'bookings.manage'); const b = await getBooking(c, c.req.param('id')), d = await body(c, bookingSchema), w = new Where(), p: Row = { ...d, schedule: d.schedule && JSON.stringify(d.schedule), travellers: d.travellers && JSON.stringify(d.travellers), bills: d.bills && JSON.stringify(d.bills) }
   if (!can(c.get('me'), 'costing.view')) { delete p.cost; delete p.bills }
-  const set = setClause(w, p, ['customer', 'phone', 'email', 'destination', 'start_date', 'end_date', 'total', 'cost', 'status', 'notes', 'schedule', 'travellers', 'bills']); if (!set.length) return c.json(bOut(c, b))
+  // Payments are counted in the booking's currency, so it stays as booked. Only the exchange rate can change.
+  if (b.currency === 'INR') delete p.fx
+  const set = setClause(w, p, ['customer', 'phone', 'email', 'destination', 'start_date', 'end_date', 'total', 'fx', 'cost', 'status', 'notes', 'schedule', 'travellers', 'bills']); if (!set.length) return c.json(bOut(c, b))
   const r = await c.get('db').tx(async (q) => { const x = (await q.query(`UPDATE bookings SET ${set.join(', ')} WHERE id = ${w.p(b.id)} RETURNING *`, w.params)).rows[0]; await planBooking(q, b.id); return x })
   if (d.status === 'cancelled' && b.status !== 'cancelled') await audit(c, 'Cancelled booking', `#${b.ref} ${b.customer}`)
   return c.json({ ...bOut(c, r), paid: b.paid })
@@ -240,8 +246,8 @@ bookings.patch('/:id', async (c) => {
 bookings.post('/:id/payments', async (c) => {
   need(c, 'payments.record'); const b = await getBooking(c, c.req.param('id')), d = await body(c, paymentSchema), me = c.get('me')
   const r = await c.get('db').tx(async (q) => {
-    const x = await insert(q, 'payments', { ...d, id: uid(), booking_id: b.id, user_id: me.id })
-    if (b.lead_id) await log(q, b.lead_id, me.id, 'payment', `Received ₹${Math.round(d.amount).toLocaleString('en-IN')} by ${d.mode}`)
+    const inr = b.currency === 'INR' ? d.amount : d.inr ?? rupees(d.amount, b.fx), x = await insert(q, 'payments', { ...d, inr, id: uid(), booking_id: b.id, user_id: me.id })
+    if (b.lead_id) await log(q, b.lead_id, me.id, 'payment', `Received ${money(d.amount, b.currency)}${b.currency === 'INR' ? '' : ` (${money(inr)})`} by ${d.mode}`)
     await planBooking(q, b.id); return x
   }); return c.json(r)
 })
@@ -249,5 +255,5 @@ bookings.delete('/:id/payments/:pid', async (c) => {
   need(c, 'payments.record'); const b = await getBooking(c, c.req.param('id'))
   const r = (await c.get('db').query('DELETE FROM payments WHERE id = $1 AND booking_id = $2 RETURNING amount', [c.req.param('pid'), b.id])).rows[0]
   if (r) await planBooking(c.get('db'), b.id)
-  if (r) await audit(c, 'Removed payment', `₹${r.amount} from booking #${b.ref} ${b.customer}`); return c.json({ ok: true })
+  if (r) await audit(c, 'Removed payment', `${money(r.amount, b.currency)} from booking #${b.ref} ${b.customer}`); return c.json({ ok: true })
 })

@@ -112,11 +112,11 @@ export const TEXT_FOR: Record<Stage, ID> = { new: 'hello', contacted: 'details',
 
 /** 11 am in India on that day. Late in the day, today's reminders are due at once. */
 export const at11 = (day: string) => { const d = new Date(`${day}T05:30:00Z`); return d < new Date() ? new Date() : d }
-export interface BookingDates { start_date: string | null; end_date: string | null; total: number; paid: number; schedule: { id: string; label: string; amount: number; due: string }[] }
+export interface BookingDates { start_date: string | null; end_date: string | null; total: number; paid: number; currency: string; schedule: { id: string; label: string; amount: number; due: string }[] }
 /** Reminders a booking still needs. Anything whose moment has passed is left out, so an old booking does not fill the list. */
 export function bookingSteps(b: BookingDates, steps: PlanStep[], today = todayIST()): { key: string; step: PlanStep; day: string; note: string }[] {
   const out: { key: string; step: PlanStep; day: string; note: string }[] = []; let left = b.paid
-  const open = b.schedule.filter((s) => { if (left >= s.amount) { left -= s.amount; return false } left = 0; return !!s.due })
+  const open = b.schedule.filter((s) => { if (left >= s.amount - 0.005) { left -= s.amount; return false } left = 0; return !!s.due })
   const add = (step: PlanStep, anchor: string, key: string, note = '') => {
     let day = addDays(anchor, step.days)
     if (day < today) { if (step.days < 0 ? anchor < today : step.from === 'start' ? (b.end_date || anchor) < today : addDays(day, 14) < today) return; day = today }
@@ -133,7 +133,7 @@ export function bookingSteps(b: BookingDates, steps: PlanStep[], today = todayIS
 export interface Facts {
   lead: { id: ID; name: string; phone: string; email: string; destination: string; brand_id: ID; status: Stage; travel_date: string | null } | null
   booking: (BookingDates & { id: ID; ref: number; customer: string; phone: string; email: string; destination: string; brand_id: ID; status: string; itinerary_id: ID | null }) | null
-  it: { id: ID; title: string; destination: string; total: number; status: string; share_token: string | null; view_count: number; valid_till: string | null; start_date: string | null } | null
+  it: { id: ID; title: string; destination: string; total: number; currency: string; status: string; share_token: string | null; view_count: number; valid_till: string | null; start_date: string | null } | null
 }
 /** The message that fits where this guest is now. A planned message gives way when things have moved on. */
 export function suggestText(f: Facts, msg = '', today = todayIST()): ID {

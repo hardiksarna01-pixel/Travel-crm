@@ -4,13 +4,14 @@ import { useNavigate } from 'react-router'
 import { FilePlus2, Search, Sparkles } from 'lucide-react'
 import { THEMES, type Brand, type Itinerary, type ItineraryDoc, type Kind, type Lead, type Settings, type ThemeKey } from '../../shared/types'
 import { buildFromDestination, DESTINATIONS, emptyDoc, findDestination, newDay, staysFrom } from '../../shared/destinations'
-import { addDays, plural } from '../../shared/format'
+import { inCurrency, isForeign, rateFor, rupees } from '../../shared/currency'
+import { addDays, money, plural } from '../../shared/format'
 import { KINDS } from '../../shared/kinds'
 import { coverRef } from '../../shared/photos'
 import { newQuote, sightsOf } from '../../shared/services'
 import type { AiTrip } from '../../server/ai'
 import { api, qs } from '../lib/api'
-import { oops, useApp, useDebounced } from '../lib/app'
+import { oops, toast, useApp, useDebounced } from '../lib/app'
 import { newGroup } from './ServiceEditors'
 import { KindPicker, TOUR_ITEMS } from './kinds'
 import { Area, Btn, Cover, In, Modal, Num, Pick, Seg } from './kit'
@@ -39,8 +40,8 @@ export function NewItinerary({ onClose, lead }: { onClose: () => void; lead?: Le
   // A single service reads best on the one-page design. A full trip uses the website's own.
   const setKind = (k: Kind) => { setKind0(k); setTheme(k === 'package' ? b?.theme || 'essential' : 'essential'); if (k !== 'package' && mode !== 'saved' && mode !== 'have') setMode('plan') }
   // Looks through vendor packages and earlier quotes as soon as the destination is known.
-  const [where, setWhere] = useState(lead?.destination || ''), place = useDebounced(solo ? s.to : where, 350), want: Want = { kind, destination: place, nights: lead?.nights || (kind === 'hotels' ? nights : null), date: solo ? s.date || null : lead?.travel_date || null, pax: lead ? lead.adults + lead.children : undefined, budget: lead?.budget || null }, have = useHave(want), n = place ? (have.data?.offers.length || 0) + (have.data?.ours.length || 0) : 0
-  const [brief, setBrief] = useState(lead ? [`${lead.destination || 'Destination open'}${lead.nights ? `, ${plural(lead.nights, 'night')}` : ''}${lead.travel_date ? `, starting ${lead.travel_date}` : ''}`, `${plural(lead.adults, 'adult')}${lead.children ? `, ${plural(lead.children, 'child', 'children')}` : ''}${lead.city ? `, travelling from ${lead.city}` : ''}${lead.budget ? `, budget ₹${lead.budget.toLocaleString('en-IN')}` : ''}`, lead.message].filter(Boolean).join('\n') : '')
+  const [where, setWhere] = useState(lead?.destination || ''), place = useDebounced(solo ? s.to : where, 350), want: Want = { kind, destination: place, nights: lead?.nights || (kind === 'hotels' ? nights : null), date: solo ? s.date || null : lead?.travel_date || null, pax: lead ? lead.adults + lead.children : undefined, budget: lead?.budget ? rupees(lead.budget, rateFor(lead.currency, settings)) || null : null }, have = useHave(want), n = place ? (have.data?.offers.length || 0) + (have.data?.ours.length || 0) : 0
+  const [brief, setBrief] = useState(lead ? [`${lead.destination || 'Destination open'}${lead.nights ? `, ${plural(lead.nights, 'night')}` : ''}${lead.travel_date ? `, starting ${lead.travel_date}` : ''}`, `${plural(lead.adults, 'adult')}${lead.children ? `, ${plural(lead.children, 'child', 'children')}` : ''}${lead.city ? `, travelling from ${lead.city}` : ''}${lead.budget ? `, budget ${money(lead.budget, lead.currency)}` : ''}`, lead.message].filter(Boolean).join('\n') : '')
   const saved = useQuery({ queryKey: ['itineraries', 'templates'], queryFn: () => api.get<{ itineraries: ItinRow[] }>(`/itineraries${qs({ templates: 1 })}`) })
   const mine = (saved.data?.itineraries || []).filter((i) => (i.kind || 'package') === kind)
   const list = useMemo(() => DESTINATIONS.filter((d) => !q || d.name.toLowerCase().includes(q.toLowerCase()) || d.aka?.some((a) => a.includes(q.toLowerCase()))), [q])
@@ -48,7 +49,7 @@ export function NewItinerary({ onClose, lead }: { onClose: () => void; lead?: Le
     const start = lead ? lead.travel_date || d.start_date : d.start_date
     return lead ? { ...d, customer: lead.name, adults: Math.max(1, lead.adults), children: lead.children, start_date: start } : d
   }
-  const create = async (d: ItineraryDoc) => { const r = await api.post<Itinerary>('/itineraries', { brand_id: bid, lead_id: lead?.id || null, theme, doc: { ...personal(d), ...(tour === 'group' && !solo ? { tour, group: newGroup(d) } : {}), valid_till: addDays(new Date().toISOString().slice(0, 10), settings.quote_valid_days) } }); nav(`/itineraries/${r.id}`); onClose() }
+  const create = async (d0: ItineraryDoc) => { const d = inCurrency(d0, lead?.currency, settings), r = await api.post<Itinerary>('/itineraries', { brand_id: bid, lead_id: lead?.id || null, theme, doc: { ...personal(d), ...(tour === 'group' && !solo ? { tour, group: newGroup(d) } : {}), valid_till: addDays(new Date().toISOString().slice(0, 10), settings.quote_valid_days) } }); if (isForeign(lead?.currency) && d.currency === 'INR') toast(`No exchange rate is saved for ${lead.currency}, so this quote is in rupees. Change it under Price.`, 'info'); nav(`/itineraries/${r.id}`); onClose() }
   const run = async (key: string, f: () => Promise<unknown>) => { setBusy(key); try { await f() } catch (e) { oops(e) } finally { setBusy('') } }
   const go = () => run('go', async () => {
     if (kind !== 'package') return create(newQuote(kind, { destination: s.to, from: s.from, start_date: s.date, nights, picks: s.picks }, b, settings))

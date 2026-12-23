@@ -1,6 +1,7 @@
 import type { Costing, Day, DocFile, HotelStay, ItineraryDoc, Kind, Part, PriceLine } from './types'
 import { findDestination, staysFrom } from './destinations'
-import { addDays, pax, plural, uid } from './format'
+import { reprice, roundTo } from './currency'
+import { addDays, money, pax, plural, uid } from './format'
 import { cabRoute, flightWhat, KINDS, PART_KEYS, PART_OF, span } from './kinds'
 import { priceOption } from './pricing'
 
@@ -25,7 +26,13 @@ function joinDays(a: Day[], b: Day[]): Day[] {
  * Dated flights, cabs and activities are also placed on the right day, and every quote becomes one line of the price.
  */
 export function combine(pieces: Piece[], base: ItineraryDoc, files: DocFile[] = []): Combined {
-  const all = pieces.map((p) => p.doc), packs = all.filter((d) => d.kind === 'package'), main = packs[0], lead = main || all[0] || base, checks: string[] = []
+  // One quote has one currency: the guest's own, or the foreign one among the pieces.
+  const mixed0 = new Set(pieces.map((p) => p.doc.currency)), money0: string[] = []
+  if (pieces.length && (mixed0.size > 1 || (base.currency !== 'INR' && !mixed0.has(base.currency)))) {
+    const to = base.customer || base.currency !== 'INR' ? base : pieces.find((p) => p.doc.currency !== 'INR')!.doc, set = { currency: to.currency, rate: to.rate }
+    pieces = pieces.map((p) => ({ ...p, doc: reprice(p.doc, set.currency, set.rate) })); money0.push(set.currency === 'INR' ? 'Prices in other currencies are now in rupees. Check them.' : `All prices are now in ${set.currency}, at ${money(set.rate)} for 1 ${set.currency}. Check them.`)
+  }
+  const all = pieces.map((p) => p.doc), packs = all.filter((d) => d.kind === 'package'), main = packs[0], lead = main || all[0] || base, checks: string[] = money0
   const kinds = [...new Set(all.map((d) => d.kind))], kind: Kind = kinds.length === 1 ? kinds[0] : 'package', first = (f: (d: ItineraryDoc) => string) => [lead, ...all, base].map(f).find((x) => x?.trim()) || ''
   const adults = base.customer ? base.adults : lead.adults, children = base.customer ? base.children : lead.children, customer = base.customer || first((d) => d.customer), destination = first((d) => d.destination)
   const starts = all.map((d) => span(d).start).filter(Boolean).sort(), start_date = (main ? main.start_date : '') || base.start_date || starts[0] || ''
@@ -53,7 +60,7 @@ export function combine(pieces: Piece[], base: ItineraryDoc, files: DocFile[] = 
     const lines: PriceLine[] = [], booked: HotelStay[] = [], planned: HotelStay[] = []
     for (const x of priced) {
       const { o, p } = x === wide ? w : x.l[0]
-      if (p.base > 0) lines.push({ id: uid(), label: label(x.d), amount: same ? p.base : p.net + p.gst })
+      if (p.base > 0) lines.push({ id: uid(), label: label(x.d), amount: same ? p.base : roundTo(p.net + p.gst, x.d.currency) })
       for (const h of o.hotels) (x.d.kind === 'package' && toBe(h) ? planned : booked).push(h)
     }
     // A chosen hotel takes the place of "to be confirmed" in the same city.

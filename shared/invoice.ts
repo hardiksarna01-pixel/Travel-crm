@@ -1,3 +1,4 @@
+import { curDigits, isForeign, roundTo } from './currency'
 import { fmtDate, pax, uid } from './format'
 import { lengthText } from './kinds'
 import type { Booking, Brand, ID, ItineraryDoc, Kind, Settings } from './types'
@@ -7,6 +8,9 @@ export const STATES: [string, string][] = [
   ['35', 'Andaman and Nicobar Islands'], ['37', 'Andhra Pradesh'], ['12', 'Arunachal Pradesh'], ['18', 'Assam'], ['10', 'Bihar'], ['04', 'Chandigarh'], ['22', 'Chhattisgarh'], ['26', 'Dadra and Nagar Haveli and Daman and Diu'], ['07', 'Delhi'], ['30', 'Goa'], ['24', 'Gujarat'], ['06', 'Haryana'], ['02', 'Himachal Pradesh'], ['01', 'Jammu and Kashmir'], ['20', 'Jharkhand'], ['29', 'Karnataka'], ['32', 'Kerala'], ['38', 'Ladakh'], ['31', 'Lakshadweep'], ['23', 'Madhya Pradesh'], ['27', 'Maharashtra'], ['14', 'Manipur'], ['17', 'Meghalaya'], ['15', 'Mizoram'], ['13', 'Nagaland'], ['21', 'Odisha'], ['34', 'Puducherry'], ['03', 'Punjab'], ['08', 'Rajasthan'], ['11', 'Sikkim'], ['33', 'Tamil Nadu'], ['36', 'Telangana'], ['16', 'Tripura'], ['09', 'Uttar Pradesh'], ['05', 'Uttarakhand'], ['19', 'West Bengal'], ['97', 'Other territory'],
 ]
 export const stateName = (c: string) => STATES.find((s) => s[0] === c)?.[1] || ''
+/** Place of supply for a buyer outside India. GST returns use code 96. */
+export const ABROAD = '96'
+export const placeName = (c: string) => (c === ABROAD ? 'Outside India' : stateName(c))
 const B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 /** Checks the pattern and the built-in check digit, so a mistyped GSTIN never reaches an invoice. */
 export function gstinProblem(g: string): string {
@@ -21,6 +25,7 @@ export interface InvoiceLine { id: ID; label: string; detail: string; sac: strin
 export interface InvoiceDoc {
   seller: { name: string; address: string; state: string; gstin: string; phone: string; email: string }
   buyer: { name: string; address: string; state: string; gstin: string; phone: string; email: string }
+  /** Every amount here is in this currency. */ currency: string; /** Rupees for one unit, for the tax figures. */ rate: number
   lines: InvoiceLine[]; discount: number
   gst_mode: 'included' | 'extra' | 'none'; gst_pct: number; tcs_pct: number
   trip: string; note: string; due_on: string; received: number; show_pay: boolean
@@ -39,16 +44,19 @@ export const invoiceTitle = (k: InvoiceKind, d: InvoiceDoc) => (k === 'tax' && d
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 export const sameState = (d: Pick<InvoiceDoc, 'seller' | 'buyer'>) => !d.buyer.state || d.buyer.state === d.seller.state
 export interface InvoiceSum { gross: number; discount: number; taxable: number; cgst: number; sgst: number; igst: number; tcs: number; round: number; total: number }
+/** Two decimals are kept for every currency. Only rupee bills are rounded to a whole amount. */
 export function invoiceSum(d: InvoiceDoc): InvoiceSum {
   const gross = r2(d.lines.reduce((s, l) => s + (+l.qty || 0) * (+l.rate || 0), 0)), discount = Math.min(Math.max(+d.discount || 0, 0), gross), net = r2(gross - discount), g = d.gst_mode === 'none' ? 0 : +d.gst_pct || 0
   let taxable = d.gst_mode === 'included' ? r2(net / (1 + g / 100)) : net, cgst = 0, sgst = 0, igst = 0
   const tax = d.gst_mode === 'included' ? r2(net - taxable) : r2((taxable * g) / 100)
   if (sameState(d)) { cgst = sgst = d.gst_mode === 'included' ? Math.floor(Math.round(tax * 100) / 2) / 100 : r2((taxable * g) / 200); if (d.gst_mode === 'included') taxable = r2(net - cgst - sgst) } else igst = tax
-  const sub = r2(taxable + cgst + sgst + igst), tcs = r2((sub * (+d.tcs_pct || 0)) / 100), exact = r2(sub + tcs), total = Math.round(exact)
+  const sub = r2(taxable + cgst + sgst + igst), tcs = r2((sub * (+d.tcs_pct || 0)) / 100), exact = r2(sub + tcs), total = isForeign(d.currency) ? roundTo(exact, d.currency) : Math.round(exact)
   return { gross, discount, taxable, cgst, sgst, igst, tcs, round: r2(total - exact), total }
 }
-/** Two decimals, Indian grouping: the way amounts are written on a bill. */
-export const paise = (n: number) => (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** The way amounts are written on a bill: two decimals, with Indian grouping for rupees. */
+export const paise = (n: number, currency = 'INR') => { const d = currency === 'INR' ? 2 : curDigits(currency); return (n || 0).toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) }
+/** The same bill in rupees, which is what GST returns and books are kept in. */
+export function inRupees(d: Pick<InvoiceDoc, 'currency' | 'rate'>, t: Pick<InvoiceSum, 'taxable' | 'cgst' | 'sgst' | 'igst' | 'tcs' | 'total'>) { const f = isForeign(d.currency) ? d.rate || 0 : 1, x = (n: number) => r2(n * f); return { taxable: x(t.taxable), cgst: x(t.cgst), sgst: x(t.sgst), igst: x(t.igst), tcs: x(t.tcs), total: x(t.total) } }
 
 /** India's financial year, April to March, as 2627 for 2026-27. */
 export function finYear(date: string) { const [y, m] = date.split('-').map(Number), a = m >= 4 ? y : y - 1; return `${String(a).slice(2)}${String(a + 1).slice(2)}` }
@@ -69,7 +77,8 @@ export function newInvoice(b: Booking, brand: Brand, s: Settings, kind: InvoiceK
   const seller = sellerOf(brand, s), tcs = trip?.international && trip.tcs_pct ? trip.tcs_pct : 0
   const when = b.start_date ? [fmtDate(b.start_date), b.end_date && fmtDate(b.end_date)].filter(Boolean).join(' to ') : ''
   return {
-    seller, buyer: was?.buyer || { name: b.customer, address: '', state: '', gstin: '', phone: b.phone, email: b.email || '' },
+    seller, buyer: was?.buyer || { name: b.customer, address: '', state: isForeign(b.currency) ? ABROAD : '', gstin: '', phone: b.phone, email: b.email || '' },
+    currency: b.currency || 'INR', rate: was?.rate || b.fx || 1,
     // The booking total is what the guest pays, tax included, so tax is worked out backwards from it.
     lines: [{ id: uid(), label: billLabel(b.destination, trip?.kind), detail: trip ? [lengthText(trip), pax(trip.adults, trip.children)].filter(Boolean).join(', ') : '', sac: SAC[trip?.kind || 'package'] || s.sac || '998555', qty: 1, rate: cents(b.total, tcs) }],
     discount: 0, gst_mode: seller.gstin ? 'included' : 'none', gst_pct: trip?.gst_pct || s.gst_pct, tcs_pct: tcs, trip: [b.destination, when].filter(Boolean).join(', '), note: s.invoice_note || '', due_on: '', received: kind === 'credit' ? 0 : b.paid, show_pay: b.paid < b.total, against: '', against_date: '',
@@ -80,6 +89,7 @@ export function invoiceProblem(kind: InvoiceKind, d: InvoiceDoc): string {
   if (!d.buyer.name.trim()) return 'Add the name of the person or company you are billing.'
   if (!d.lines.length || d.lines.some((l) => !l.label.trim())) return 'Give every line a description.'
   if (invoiceSum(d).total <= 0) return 'The total must be more than zero.'
+  if (isForeign(d.currency) && !(d.rate > 0)) return 'Add the exchange rate, so the tax can be shown in rupees.'
   if (d.buyer.gstin) { const p = gstinProblem(d.buyer.gstin); if (p) return `Buyer: ${p}`; if (d.buyer.state && d.buyer.state !== d.buyer.gstin.slice(0, 2)) return 'The buyer’s state does not match their GSTIN.' }
   if (d.gst_mode !== 'none' && !d.seller.gstin) return 'GST can be charged only with a GSTIN. Add yours in Admin, Settings, or choose No GST.'
   if (kind === 'credit' && !d.against.trim()) return 'A credit note needs the number of the invoice it corrects.'

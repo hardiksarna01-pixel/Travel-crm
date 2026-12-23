@@ -6,13 +6,13 @@ import { STAGE_LABEL, type Me } from '../shared/types'
 import { phoneDigits, uid } from '../shared/format'
 import { nextStep, startPlan, stopPlans } from './follow'
 
-const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'destination', 'travel_date', 'service', 'nights', 'adults', 'children', 'budget', 'status', 'priority', 'source', 'message', 'owner_id', 'lost_reason', 'value', 'first_response_at', 'closed_at'] as const
+const EDITABLE = ['brand_id', 'name', 'phone', 'phone_norm', 'email', 'city', 'destination', 'travel_date', 'service', 'nights', 'adults', 'children', 'budget', 'currency', 'status', 'priority', 'source', 'message', 'owner_id', 'lost_reason', 'value', 'first_response_at', 'closed_at'] as const
 const NEXT = `(SELECT due_at FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_at,
   (SELECT title FROM tasks t WHERE t.lead_id = l.id AND t.done_at IS NULL ORDER BY due_at LIMIT 1) AS next_task_title, (SELECT count(*)::int FROM itineraries i WHERE i.lead_id = l.id) AS itinerary_count`
 
-/** One state per lead, as described in LEAD_STATES. Money comes first, then a lost lead, then how keen they are. */
+/** One state per lead, as described in LEAD_STATES. Money comes first, then a lost lead, then how keen they are. All amounts are in rupees. */
 export const STATE = `CROSS JOIN LATERAL (SELECT CASE
-    WHEN m.live > 0 AND m.paid > 0 THEN CASE WHEN m.paid >= m.total THEN 'paid' ELSE 'part' END
+    WHEN m.live > 0 AND m.paid > 0 THEN CASE WHEN m.paid >= m.total - 0.5 THEN 'paid' ELSE 'part' END
     WHEN l.status = 'lost' OR (m.live = 0 AND m.gone > 0) THEN 'lost'
     WHEN m.live > 0 OR l.status = 'won' OR v.accepted THEN 'about'
     WHEN l.priority = 'hot' OR v.opened > now() - interval '3 days' THEN 'hot'
@@ -20,9 +20,9 @@ export const STATE = `CROSS JOIN LATERAL (SELECT CASE
     WHEN l.status = 'new' THEN 'new'
     WHEN l.status = 'negotiation' THEN 'hot'
     WHEN l.last_activity_at < now() - interval '14 days' THEN 'cold'
-    ELSE 'warm' END AS state, m.paid, CASE WHEN m.live > 0 THEN GREATEST(m.total - m.paid, 0) ELSE l.value END AS due
-  FROM (SELECT count(*) FILTER (WHERE b.status <> 'cancelled') AS live, count(*) FILTER (WHERE b.status = 'cancelled') AS gone, COALESCE(sum(b.total) FILTER (WHERE b.status <> 'cancelled'), 0) AS total,
-      COALESCE(sum((SELECT sum(p.amount) FROM payments p WHERE p.booking_id = b.id)) FILTER (WHERE b.status <> 'cancelled'), 0) AS paid FROM bookings b WHERE b.lead_id = l.id) m,
+    ELSE 'warm' END AS state, m.got AS paid, CASE WHEN m.live > 0 THEN round(GREATEST(m.total - m.paid, 0)) ELSE l.value END AS due
+  FROM (SELECT count(*) FILTER (WHERE b.status <> 'cancelled') AS live, count(*) FILTER (WHERE b.status = 'cancelled') AS gone, COALESCE(sum(b.total * b.fx) FILTER (WHERE b.status <> 'cancelled'), 0) AS total,
+      COALESCE(sum((SELECT sum(p.amount) FROM payments p WHERE p.booking_id = b.id) * b.fx) FILTER (WHERE b.status <> 'cancelled'), 0) AS paid, COALESCE(sum((SELECT sum(p.inr) FROM payments p WHERE p.booking_id = b.id)) FILTER (WHERE b.status <> 'cancelled'), 0) AS got FROM bookings b WHERE b.lead_id = l.id) m,
     (SELECT COALESCE(bool_or(i.status = 'accepted'), false) AS accepted, max(i.last_viewed_at) AS opened FROM itineraries i WHERE i.lead_id = l.id) v) st`
 
 function filters(me: Me, q: Record<string, string | undefined>) {
@@ -87,7 +87,7 @@ leads.post('/export', async (c) => {
   if (d.ids) w.and(`l.id = ANY(${w.p(d.ids)})`)
   if (!d.after) { const n = (await db.query(`SELECT count(*)::int AS n FROM leads l ${STATE} ${w.sql}`, w.params)).rows[0].n; await audit(c, 'Exported leads', `${n} leads${d.layout ? `, ${d.layout}` : ''}`) }
   if (d.after) w.and(`l.ref < ${w.p(d.after)}`)
-  const { rows } = await db.query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.phone_norm, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.status, st.state, st.due, l.priority, l.source, l.utm_source, l.utm_medium, l.utm_campaign, l.page_url, COALESCE(u.name, '') AS owner, COALESCE(u.email, '') AS owner_email, l.value, l.lost_reason, l.message, l.created_at
+  const { rows } = await db.query(`SELECT l.ref, b.name AS website, l.name, l.phone, l.phone_norm, l.email, l.city, l.destination, l.service, l.travel_date, l.nights, l.adults, l.children, l.budget, l.currency, l.status, st.state, st.due, l.priority, l.source, l.utm_source, l.utm_medium, l.utm_campaign, l.page_url, COALESCE(u.name, '') AS owner, COALESCE(u.email, '') AS owner_email, l.value, l.lost_reason, l.message, l.created_at
     FROM leads l JOIN brands b ON b.id = l.brand_id LEFT JOIN users u ON u.id = l.owner_id ${STATE} ${w.sql} ORDER BY l.ref DESC LIMIT 4000`, w.params)
   return c.json({ rows, more: rows.length === 4000 })
 })
@@ -137,6 +137,7 @@ leads.post('/import', async (c) => {
       if (old) {
         const fill: Row = {}
         if (d.duplicates === 'fill') for (const k of ['phone', 'email', 'city', 'destination', 'travel_date', 'nights', 'budget', 'utm_source', 'utm_medium', 'utm_campaign', 'page_url'] as const) if (r[k] && !old[k]) fill[k] = r[k]
+        if (fill.budget) fill.currency = r.currency || 'INR'
         if (d.duplicates === 'fill' && r.name && /^(name not given|website visitor)$/i.test(old.name) && !/^name not given$/i.test(r.name)) fill.name = r.name
         if (fill.phone) fill.phone_norm = phone
         const more = d.duplicates === 'fill' && r.message && !String(old.message).includes(r.message) ? r.message : ''
@@ -149,7 +150,7 @@ leads.post('/import', async (c) => {
       const at = r.created_at && +new Date(r.created_at) <= Date.now() + 6e4 ? r.created_at : new Date().toISOString(), team = d.share ? turns.get(r.brand_id) : undefined, owner = r.owner_id ?? (team?.length ? team[0] : null)
       if (team?.length && !r.owner_id) team.push(team.shift()!)
       const status = r.status || 'new', l: Row = {
-        id: uid(), brand_id: r.brand_id, name: r.name, phone: r.phone || '', phone_norm: phone, email: r.email || '', city: r.city || '', destination: r.destination || '', travel_date: r.travel_date || null, service: r.service || 'package', nights: r.nights ?? null, adults: r.adults ?? 2, children: r.children ?? 0, budget: r.budget ?? null,
+        id: uid(), brand_id: r.brand_id, name: r.name, phone: r.phone || '', phone_norm: phone, email: r.email || '', city: r.city || '', destination: r.destination || '', travel_date: r.travel_date || null, service: r.service || 'package', nights: r.nights ?? null, adults: r.adults ?? 2, children: r.children ?? 0, budget: r.budget ?? null, currency: r.currency || 'INR',
         status, priority: r.priority || 'warm', source: r.source || d.source || 'Import', message: r.message || '', owner_id: owner, lost_reason: status === 'lost' ? r.lost_reason || '' : '', value: r.value ?? 0, utm_source: r.utm_source || '', utm_medium: r.utm_medium || '', utm_campaign: r.utm_campaign || '', page_url: r.page_url || '',
         created_at: at, last_activity_at: at, closed_at: status === 'won' || status === 'lost' ? at : null, import_id: imp,
       }
@@ -225,8 +226,8 @@ leads.get('/:id', async (c) => {
   const [a, t, i, b, o, st] = await Promise.all([
     db.query('SELECT * FROM activities WHERE lead_id = $1 ORDER BY created_at DESC, id LIMIT 200', [lead.id]),
     db.query('SELECT * FROM tasks WHERE lead_id = $1 ORDER BY done_at IS NOT NULL, due_at', [lead.id]),
-    db.query('SELECT id, ref, brand_id, title, destination, status, theme, total, share_token, view_count, last_viewed_at, updated_at, created_at, doc->>\'nights\' AS nights FROM itineraries WHERE lead_id = $1 ORDER BY updated_at DESC', [lead.id]),
-    db.query('SELECT id, ref, total, status FROM bookings WHERE lead_id = $1', [lead.id]),
+    db.query('SELECT id, ref, brand_id, title, destination, status, theme, total, currency, fx, share_token, view_count, last_viewed_at, updated_at, created_at, doc->>\'nights\' AS nights FROM itineraries WHERE lead_id = $1 ORDER BY updated_at DESC', [lead.id]),
+    db.query('SELECT id, ref, total, currency, fx, status FROM bookings WHERE lead_id = $1', [lead.id]),
     db.query(`SELECT l.id, l.ref, l.name, l.destination, l.status, l.brand_id, l.created_at FROM leads l ${dup.sql} ORDER BY l.created_at DESC LIMIT 10`, dup.params),
     db.query(`SELECT st.state, st.due FROM leads l ${STATE} WHERE l.id = $1`, [lead.id]),
   ])
@@ -302,9 +303,9 @@ follow.get('/facts', async (c) => {
   const lead = c.req.query('lead') ? await getLead(c, c.req.query('lead')!) : b?.lead_id ? (await db.query('SELECT * FROM leads WHERE id = $1', [b.lead_id])).rows[0] : null
   if (!b && !lead) fail(400, 'Choose a lead or a booking.')
   const bk = b || (await db.query(`SELECT b.*, COALESCE((SELECT sum(amount) FROM payments p WHERE p.booking_id = b.id), 0) AS paid FROM bookings b WHERE b.lead_id = $1 AND b.status <> 'cancelled' ORDER BY b.created_at DESC LIMIT 1`, [lead!.id])).rows[0]
-  const it = (await db.query(`SELECT id, title, destination, total, status, share_token, view_count, doc->>'valid_till' AS valid_till, doc->>'start_date' AS start_date FROM itineraries WHERE NOT is_template AND ${bk?.itinerary_id ? 'id = $1' : 'lead_id = $1'} ORDER BY (status <> 'draft') DESC, updated_at DESC LIMIT 1`, [bk?.itinerary_id || lead?.id || ''])).rows[0]
+  const it = (await db.query(`SELECT id, title, destination, total, currency, status, share_token, view_count, doc->>'valid_till' AS valid_till, doc->>'start_date' AS start_date FROM itineraries WHERE NOT is_template AND ${bk?.itinerary_id ? 'id = $1' : 'lead_id = $1'} ORDER BY (status <> 'draft') DESC, updated_at DESC LIMIT 1`, [bk?.itinerary_id || lead?.id || ''])).rows[0]
   return c.json({ lead: lead && { id: lead.id, name: lead.name, phone: lead.phone, email: lead.email, destination: lead.destination, brand_id: lead.brand_id, status: lead.status, travel_date: lead.travel_date },
-    booking: bk ? { id: bk.id, ref: bk.ref, customer: bk.customer, phone: bk.phone, email: bk.email, destination: bk.destination, brand_id: bk.brand_id, start_date: bk.start_date, end_date: bk.end_date, total: bk.total, paid: +bk.paid, schedule: bk.schedule, status: bk.status, itinerary_id: bk.itinerary_id } : null, it: it || null })
+    booking: bk ? { id: bk.id, ref: bk.ref, customer: bk.customer, phone: bk.phone, email: bk.email, destination: bk.destination, brand_id: bk.brand_id, start_date: bk.start_date, end_date: bk.end_date, currency: bk.currency, total: bk.total, paid: +bk.paid, schedule: bk.schedule, status: bk.status, itinerary_id: bk.itinerary_id } : null, it: it || null })
 })
 /** Records a message that was sent, finishes its reminder and makes the next one. */
 follow.post('/sent', async (c) => {

@@ -1,4 +1,5 @@
 import { dateOrder, readDate, readMoment, readMoney, type Order } from './dates'
+import { currencyIn, currencyForPhone, isForeign } from './currency'
 import { fmtDate, money, pax, phoneDigits, plural } from './format'
 import { KINDS, serviceFrom } from './kinds'
 import { PRIORITIES, STAGE_LABEL, STAGES, STATE_LABEL, type Kind, type LeadState, type Priority, type Stage } from './types'
@@ -7,14 +8,14 @@ import type { Cell } from './xlsx'
 /** Everything a column in someone else's file can become. `extra` keeps an unknown column as a line in the lead's message, so nothing is lost. */
 export const TARGETS = [
   ['name', 'Name'], ['first', 'First name'], ['last', 'Last name'], ['phone', 'Phone'], ['phone2', 'Second phone'], ['email', 'Email'], ['city', 'City'],
-  ['destination', 'Destination'], ['service', 'What they need'], ['travel_date', 'Travel date'], ['nights', 'Nights'], ['adults', 'Adults'], ['children', 'Children'], ['budget', 'Budget'],
+  ['destination', 'Destination'], ['service', 'What they need'], ['travel_date', 'Travel date'], ['nights', 'Nights'], ['adults', 'Adults'], ['children', 'Children'], ['budget', 'Budget'], ['currency', 'Currency'],
   ['status', 'Stage'], ['priority', 'Priority'], ['source', 'Source'], ['website', 'Website'], ['owner', 'Assigned to'], ['created_at', 'Date received'], ['value', 'Deal value'], ['lost_reason', 'Lost reason'],
   ['utm_campaign', 'Campaign'], ['utm_source', 'UTM source'], ['utm_medium', 'UTM medium'], ['page_url', 'Page'], ['message', 'Message'], ['extra', 'Keep in the message'], ['', 'Leave out'],
 ] as const
 export type Target = (typeof TARGETS)[number][0]
 
 const HEADS: [Target, RegExp][] = [
-  ['', /^(ref|lead no|lead id|id|record id|prospect id|ad id|adset id|ad set id|campaign id|form id|page id|gcl ?id|gclid|fbclid|google click id|status now|balance due|is organic|unique query id|query id|modified (time|by|date)|last (modified|activity).*|updated.*|converted.*|tag|zip|zip ?code|postal ?code|pin ?code|photo|labels?|company( name)?|salutation|title|country( name)?|.* label|.* type|lifecycle stage)$/],
+  ['', /^(ref|lead no|lead id|id|record id|prospect id|ad id|adset id|ad set id|campaign id|form id|page id|gcl ?id|gclid|fbclid|google click id|status now|balance due( inr)?|is organic|unique query id|query id|modified (time|by|date)|last (modified|activity).*|updated.*|converted.*|tag|zip|zip ?code|postal ?code|pin ?code|photo|labels?|company( name)?|salutation|title|country( name)?|.* label|.* type|lifecycle stage)$/],
   ['utm_campaign', /campaign( name)?$/], ['utm_source', /^utm source$/], ['utm_medium', /^utm medium$/],
   ['extra', /^(ad|ad ?set|form)( name)?$/],
   ['first', /^(first|given)( ?name)?$|^fn$/], ['last', /^(last|family|sur)( ?name)?$|^surname$|^ln$/],
@@ -24,7 +25,7 @@ const HEADS: [Target, RegExp][] = [
   ['travel_date', /travel|depart(ure)? date|check ?in|start date|journey|tour date|trip date|when/],
   ['destination', /destination|package|place|query product|product|tour( name)?$|location interested|country interested|where/],
   ['service', /service|looking for|what they need|requirement type|enquiry (type|for)|interested in|category/], ['nights', /night|duration/], ['adults', /adult|^pax$|no of (people|persons?|pax|travell?ers)|travell?ers|guests?$|persons?$|people/], ['children', /child|kids?|infant/],
-  ['value', /deal value|quot(e|ed) (value|amount)|amount|^value$|deal size/], ['budget', /budget|price range/],
+  ['currency', /^currency( code)?$|^budget currency$/], ['value', /deal value|quot(e|ed) (value|amount)|amount|^value$|deal size/], ['budget', /budget|price range/],
   ['lost_reason', /(lost|junk|reject\w*) reason|reason/], ['priority', /priority|rating|temperature|lead quality/], ['status', /stage|status|disposition/],
   ['source', /source|platform|channel|medium/], ['website', /website|brand|business unit|portal/], ['page_url', /url|landing|page|referr?er/],
   ['city', /city|town|^ct$|departing from|^from$|location/], ['message', /message|note|comment|remark|requirement|description|enquiry|inquiry|query|details/],
@@ -82,11 +83,11 @@ export function readSource(v: string): string {
   return s.slice(0, 40)
 }
 
-export interface ReadLead { name: string; phone: string; email: string; city: string; destination: string; service?: Kind; travel_date: string | null; nights: number | null; adults?: number; children?: number; budget: number | null; value?: number; status?: Stage; priority?: Priority; source: string; lost_reason: string; utm_source: string; utm_medium: string; utm_campaign: string; page_url: string; message: string; created_at?: string }
+export interface ReadLead { name: string; phone: string; email: string; city: string; destination: string; service?: Kind; travel_date: string | null; nights: number | null; adults?: number; children?: number; budget: number | null; /** Set when the file says so, or the phone number is from abroad. */ currency?: string; value?: number; status?: Stage; priority?: Priority; source: string; lost_reason: string; utm_source: string; utm_medium: string; utm_campaign: string; page_url: string; message: string; created_at?: string }
 export interface ReadRow { lead: ReadLead; website: string; owner: string; stage: string; notes: string[]; empty: boolean }
 
 /** Turns one row of a file into a lead. Values that do not fit their field go into the message and are listed in `notes`, never dropped. */
-export function readRow(cells: unknown[], map: Target[], headers: string[], opt: { travel?: Order; created?: Order; stages?: Record<string, Stage> } = {}): ReadRow {
+export function readRow(cells: unknown[], map: Target[], headers: string[], opt: { travel?: Order; created?: Order; stages?: Record<string, Stage>; /** Rupees for one unit of a currency. */ rate?: (c: string) => number } = {}): ReadRow {
   const raw: Partial<Record<Target, unknown>> = {}, extra: string[] = [], notes: string[] = []
   map.forEach((k, i) => {
     const v = cells[i]; if (v === null || v === undefined || String(v).trim() === '') return
@@ -104,6 +105,7 @@ export function readRow(cells: unknown[], map: Target[], headers: string[], opt:
   const travel = raw.travel_date === undefined ? null : readDate(raw.travel_date, opt.travel), created = raw.created_at === undefined ? null : readMoment(raw.created_at, opt.created)
   const stageText = t('status'), st = opt.stages?.[stageText] ? { status: opt.stages[stageText], priority: undefined } : readStage(stageText)
   const budget = raw.budget === undefined ? null : readMoney(raw.budget), email = t('email', 160).split(/[,;\s]+/).find((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)) || ''
+  const said = currencyIn(t('currency', 40)) || currencyIn(t('budget')), cur = said || (raw.budget === undefined ? currencyForPhone(p) : 'INR')
   const pr = norm(t('priority')), priority = PRIORITIES.find((x) => pr.includes(x)) || (/high/.test(pr) ? 'hot' : /low/.test(pr) ? 'cold' : /medium|normal/.test(pr) ? 'warm' : st.priority)
   const digits = phoneDigits(p), called = t('name') || [t('first', 60), t('last', 60)].filter(Boolean).join(' ')
   if (raw.travel_date !== undefined && !travel) notes.push(`Travel date “${t('travel_date', 40)}” is not an exact day, so it is kept in the message`)
@@ -119,6 +121,10 @@ export function readRow(cells: unknown[], map: Target[], headers: string[], opt:
   if (raw.service !== undefined) { const s = t('service'); lead.service = (Object.keys(KINDS) as Kind[]).find((k) => KINDS[k].name.toLowerCase() === s.toLowerCase()) || serviceFrom(s) }
   const a = int('adults', 500), ch = int('children', 200), val = raw.value === undefined ? null : readMoney(raw.value)
   if (a !== null) lead.adults = a; if (ch !== null) lead.children = ch; if (val !== null) lead.value = val
+  if (cur !== 'INR' || said) lead.currency = cur
+  // Deal values are kept in rupees. One in another currency is converted, or kept in the message when there is no rate.
+  const at = map.indexOf('value'), vc = currencyIn(t('value')) || (/inr|rupee/i.test(headers[at] || '') ? 'INR' : said)
+  if (val !== null && isForeign(vc)) { const f = opt.rate?.(vc); if (f) lead.value = Math.round(val * f); else { delete lead.value; lead.message = [lead.message, `Deal value: ${money(val, vc)}`].filter(Boolean).join('\n'); notes.push(`No exchange rate for ${vc}, so the deal value is kept in the message`) } }
   if (st.status) lead.status = st.status; if (priority) lead.priority = priority; if (created && +new Date(created) <= Date.now() + 6e4) lead.created_at = created
   return { lead, website: t('website'), owner: t('owner'), stage: stageText, notes, empty: !lead.name && !p && !email }
 }
@@ -133,26 +139,26 @@ export function headerRow(rows: unknown[][]): number {
 /* ---------- Export ---------- */
 export interface OutLead {
   ref: number; website: string; name: string; phone: string; phone_norm: string; email: string; city: string; destination: string; service: Kind; travel_date: string | null; nights: number | null; adults: number; children: number
-  budget: number | null; status: Stage; state: LeadState; due: number; priority: Priority; source: string; utm_source: string; utm_medium: string; utm_campaign: string; page_url: string; owner: string; owner_email: string; value: number; lost_reason: string; message: string; created_at: string
+  budget: number | null; currency: string; status: Stage; state: LeadState; due: number; priority: Priority; source: string; utm_source: string; utm_medium: string; utm_campaign: string; page_url: string; owner: string; owner_email: string; value: number; lost_reason: string; message: string; created_at: string
 }
 const plus = (l: OutLead) => l.phone_norm.length >= 8 ? `+${l.phone_norm}` : ''
 const names = (n: string): [string, string] => { const p = n.trim().replace(/^(mr|mrs|ms|dr)\.?\s+/i, '').split(/\s+/); return p.length > 1 ? [p.slice(0, -1).join(' '), p[p.length - 1]] : [p[0] || '', ''] }
 const COUNTRY: [string, string][] = [['971', 'AE'], ['966', 'SA'], ['974', 'QA'], ['968', 'OM'], ['965', 'KW'], ['973', 'BH'], ['977', 'NP'], ['880', 'BD'], ['91', 'IN'], ['44', 'GB'], ['61', 'AU'], ['65', 'SG'], ['60', 'MY'], ['64', 'NZ'], ['49', 'DE'], ['33', 'FR'], ['94', 'LK']]
 const country = (l: OutLead) => COUNTRY.find(([c]) => l.phone_norm.startsWith(c))?.[1] || ''
 const istTime = (s: string) => new Date(+new Date(s) + 5.5 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')
-const trip = (l: OutLead) => [[KINDS[l.service].name, l.destination].filter(Boolean).join(': '), pax(l.adults, l.children), l.travel_date && `travel ${fmtDate(l.travel_date)}`, l.nights && plural(l.nights, 'night'), l.budget && `budget ${money(l.budget)}`].filter(Boolean).join(', ')
+const trip = (l: OutLead) => [[KINDS[l.service].name, l.destination].filter(Boolean).join(': '), pax(l.adults, l.children), l.travel_date && `travel ${fmtDate(l.travel_date)}`, l.nights && plural(l.nights, 'night'), l.budget && `budget ${money(l.budget, l.currency)}`].filter(Boolean).join(', ')
 const about = (l: OutLead) => [trip(l), l.message].filter(Boolean).join('\n')
 type Col = [string, (l: OutLead) => Cell]
 const F: Col = ['First Name', (l) => names(l.name)[0]], L: Col = ['Last Name', (l) => names(l.name)[1] || names(l.name)[0]]
-const TRIP: Col[] = [['Destination', (l) => l.destination], ['Travel Date', (l) => l.travel_date], ['Nights', (l) => l.nights], ['Adults', (l) => l.adults], ['Children', (l) => l.children], ['Budget', (l) => l.budget], ['Stage', (l) => STAGE_LABEL[l.status]], ['Website', (l) => l.website]]
+const TRIP: Col[] = [['Destination', (l) => l.destination], ['Travel Date', (l) => l.travel_date], ['Nights', (l) => l.nights], ['Adults', (l) => l.adults], ['Children', (l) => l.children], ['Budget', (l) => l.budget], ['Budget Currency', (l) => (l.budget ? l.currency : '')], ['Stage', (l) => STAGE_LABEL[l.status]], ['Website', (l) => l.website]]
 const pick = (m: Record<Stage, string>) => (l: OutLead) => m[l.status]
 
 export interface Layout { key: string; name: string; sub: string; formats: ('xlsx' | 'csv' | 'vcf')[]; cols: Col[]; /** Leaves out leads the platform cannot use. */ keep?: (l: OutLead) => boolean; note?: string }
 const reach = (l: OutLead) => !!(plus(l) || l.email)
 export const LAYOUTS: Layout[] = [
   { key: 'full', name: 'Every column', sub: 'For Excel, Google Sheets, or bringing leads back into this CRM', formats: ['xlsx', 'csv'], cols: [
-    ['Lead no.', (l) => l.ref], ['Name', (l) => l.name], ['Phone', (l) => l.phone], ['Email', (l) => l.email], ['City', (l) => l.city], ['Destination', (l) => l.destination], ['What they need', (l) => KINDS[l.service].name], ['Travel date', (l) => l.travel_date], ['Nights', (l) => l.nights], ['Adults', (l) => l.adults], ['Children', (l) => l.children], ['Budget', (l) => l.budget],
-    ['Stage', (l) => STAGE_LABEL[l.status]], ['Status now', (l) => STATE_LABEL[l.state]], ['Balance due', (l) => l.due || null], ['Priority', (l) => l.priority], ['Source', (l) => l.source], ['Website', (l) => l.website], ['Assigned to', (l) => l.owner], ['Deal value', (l) => l.value || null], ['Lost reason', (l) => l.lost_reason], ['Campaign', (l) => l.utm_campaign], ['UTM source', (l) => l.utm_source], ['UTM medium', (l) => l.utm_medium], ['Page', (l) => l.page_url], ['Message', (l) => l.message], ['Date received', (l) => istTime(l.created_at)]] },
+    ['Lead no.', (l) => l.ref], ['Name', (l) => l.name], ['Phone', (l) => l.phone], ['Email', (l) => l.email], ['City', (l) => l.city], ['Destination', (l) => l.destination], ['What they need', (l) => KINDS[l.service].name], ['Travel date', (l) => l.travel_date], ['Nights', (l) => l.nights], ['Adults', (l) => l.adults], ['Children', (l) => l.children], ['Budget', (l) => l.budget], ['Currency', (l) => l.currency],
+    ['Stage', (l) => STAGE_LABEL[l.status]], ['Status now', (l) => STATE_LABEL[l.state]], ['Balance due (INR)', (l) => l.due || null], ['Priority', (l) => l.priority], ['Source', (l) => l.source], ['Website', (l) => l.website], ['Assigned to', (l) => l.owner], ['Deal value (INR)', (l) => l.value || null], ['Lost reason', (l) => l.lost_reason], ['Campaign', (l) => l.utm_campaign], ['UTM source', (l) => l.utm_source], ['UTM medium', (l) => l.utm_medium], ['Page', (l) => l.page_url], ['Message', (l) => l.message], ['Date received', (l) => istTime(l.created_at)]] },
   { key: 'zoho', name: 'Zoho CRM', sub: 'Leads module', formats: ['csv', 'xlsx'], note: 'Zoho matches the standard columns itself. Trip details are also in Description, so you can skip the last columns or map them to custom fields.', cols: [F, L, ['Email', (l) => l.email], ['Mobile', plus], ['City', (l) => l.city], ['Lead Source', (l) => l.source], ['Lead Status', pick({ new: 'Not Contacted', contacted: 'Contacted', quoted: 'Pre-Qualified', negotiation: 'Pre-Qualified', won: 'Pre-Qualified', lost: 'Lost Lead' })], ['Description', about], ...TRIP] },
   { key: 'hubspot', name: 'HubSpot', sub: 'Contacts', formats: ['csv', 'xlsx'], note: 'Import as contacts. The last columns need custom properties, or choose not to import them: trip details are also in Message.', cols: [F, L, ['Email', (l) => l.email], ['Phone Number', plus], ['City', (l) => l.city], ['Lifecycle Stage', pick({ new: 'Lead', contacted: 'Lead', quoted: 'Opportunity', negotiation: 'Opportunity', won: 'Customer', lost: 'Lead' })], ['Lead Status', pick({ new: 'New', contacted: 'Connected', quoted: 'In Progress', negotiation: 'Open Deal', won: 'Connected', lost: 'Unqualified' })], ['Message', about], ['Lead Source', (l) => l.source], ...TRIP] },
   { key: 'salesforce', name: 'Salesforce', sub: 'Lead object', formats: ['csv'], note: 'Salesforce requires a company, so it is filled with “Individual”.', cols: [F, L, ['Company', () => 'Individual'], ['Email', (l) => l.email], ['Phone', plus], ['City', (l) => l.city], ['Lead Source', (l) => l.source], ['Lead Status', pick({ new: 'Open - Not Contacted', contacted: 'Working - Contacted', quoted: 'Working - Contacted', negotiation: 'Working - Contacted', won: 'Closed - Converted', lost: 'Closed - Not Converted' })], ['Description', about], ...TRIP] },

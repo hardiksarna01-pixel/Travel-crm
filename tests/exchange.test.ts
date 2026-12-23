@@ -6,7 +6,7 @@ import { decodeText, parseDelimited, toCsv, toXlsx } from '../shared/xlsx'
 import { dateOrder, readDate, readMoment, readMoney } from '../shared/dates'
 
 const read = (csv: string) => { const t = parseDelimited(csv), h = t[headerRow(t)], rows = t.slice(headerRow(t) + 1), map = guessTargets(h); return { from: detectPlatform(h), map, rows: rows.map((r) => readRow(r, map, h, orders(rows, map))) } }
-const out = (p: Partial<OutLead> = {}): OutLead => ({ ref: 7, website: 'TravDeals', name: 'Asha Rao', phone: '98765 43210', phone_norm: '919876543210', email: 'Asha@Example.com', city: 'Pune', destination: 'Dubai', service: 'package', travel_date: '2027-01-12', nights: 5, adults: 2, children: 1, budget: 180000, status: 'quoted', state: 'warm', due: 0, priority: 'hot', source: 'Meta Ads', utm_source: 'fb', utm_medium: 'cpc', utm_campaign: 'Winter', page_url: '', owner: 'Omar', owner_email: '', value: 175000, lost_reason: '', message: 'Sea view, please\nNo early flight', created_at: '2026-12-01T06:30:00.000Z', ...p })
+const out = (p: Partial<OutLead> = {}): OutLead => ({ currency: 'INR', ref: 7, website: 'TravDeals', name: 'Asha Rao', phone: '98765 43210', phone_norm: '919876543210', email: 'Asha@Example.com', city: 'Pune', destination: 'Dubai', service: 'package', travel_date: '2027-01-12', nights: 5, adults: 2, children: 1, budget: 180000, status: 'quoted', state: 'warm', due: 0, priority: 'hot', source: 'Meta Ads', utm_source: 'fb', utm_medium: 'cpc', utm_campaign: 'Winter', page_url: '', owner: 'Omar', owner_email: '', value: 175000, lost_reason: '', message: 'Sea view, please\nNo early flight', created_at: '2026-12-01T06:30:00.000Z', ...p })
 
 describe('reading other platforms', () => {
   it('reads a Meta lead file, keeping the custom question', () => {

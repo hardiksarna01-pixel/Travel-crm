@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { CalendarDays, MapPlus, MessageCircle, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { CURRENCIES } from '../../shared/currency'
 import { fmtDate, money, phoneDigits, plural, todayIST, uid } from '../../shared/format'
 import { KIND_KEYS, KINDS } from '../../shared/kinds'
 import type { Kind } from '../../shared/types'
-import { CURRENCIES, expired, inr, openDates, shown, UNITS, type Draft, type Offer, type Unit, type Vendor } from '../../shared/vendor'
+import { expired, inr, openDates, shown, UNITS, type Draft, type Offer, type Unit, type Vendor } from '../../shared/vendor'
 import { api } from '../lib/api'
 import { oops, toast, useApp } from '../lib/app'
 import { Area, Btn, confirmBox, In, LineList, Modal, Pick, Seg, Skel } from './kit'
 import { TOUR_ITEMS } from './kinds'
+import { RatesForm } from './Rates'
 
 export const useVendors = () => useQuery({ queryKey: ['vendors'], queryFn: () => api.get<Vendor[]>('/vendors') })
 /** "₹38,500 per person", with rupees beside a foreign rate. */
@@ -91,11 +93,4 @@ export function OfferForm({ offer, draft, vendorId, onClose, onSaved, onDraft }:
   )
 }
 
-export function RatesBox({ onClose }: { onClose: () => void }) {
-  const { settings, reload } = useApp(), qc = useQueryClient(), [fx, setFx] = useState<Record<string, string>>(Object.fromEntries(Object.entries(settings.fx || {}).map(([k, n]) => [k, String(n)]))), [mk, setMk] = useState(String(settings.markup ?? 15)), [busy, setBusy] = useState(false)
-  const save = async () => { setBusy(true); try { await api.put('/vendors/rates', { fx: Object.fromEntries(Object.entries(fx).map(([k, n]) => [k, +n || 0])), markup: +mk || 0 }); await reload(); qc.invalidateQueries({ queryKey: ['have'] }); toast('Saved'); onClose() } catch (e) { oops(e) } finally { setBusy(false) } }
-  return <Modal open onClose={onClose} title="Markup and exchange rates" foot={<><Btn onClick={onClose}>Cancel</Btn><Btn kind="p" busy={busy} onClick={save}>Save</Btn></>}>
-    <In wrap="max-w-40" label="Usual markup %" type="number" min={0} step="0.5" value={mk} onChange={(e) => setMk(e.target.value)} /><p className="text-ink2 mt-1.5 mb-5">Added to a vendor’s net rate when a quote is made from it. You can change it on every quote.</p>
-    <h3>Rupees for one unit</h3><p className="text-ink2 mb-3">Enter the rate you buy at, with bank charges. {settings.fx_on ? `Last changed ${fmtDate(settings.fx_on)}.` : 'Rates in these currencies cannot be priced until this is filled in.'}</p>
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">{CURRENCIES.filter((c) => c !== 'INR').map((c) => <In key={c} label={`1 ${c}`} type="number" min={0} step="0.01" value={fx[c] || ''} onChange={(e) => setFx({ ...fx, [c]: e.target.value })} />)}</div></Modal>
-}
+export const RatesBox = ({ onClose }: { onClose: () => void }) => <Modal open size="lg" onClose={onClose} title="Markup and exchange rates"><RatesForm markup onSaved={onClose} /></Modal>

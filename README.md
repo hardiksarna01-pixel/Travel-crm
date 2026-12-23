@@ -73,7 +73,7 @@ The CRM works these out from what has happened, so nobody has to keep them up to
 ## Vendors
 
 - **Vendors, Import** reads pasted WhatsApp messages, emails, PDFs, Word and Excel files, several packages and vendors at a time, with departure dates, seats and net rates. You check everything before it is saved. Photos and scanned PDFs need the AI key.
-- Set your markup and exchange rates on the Vendors page.
+- Set your markup and exchange rates on the Vendors page, or the rates alone in Admin, Settings.
 - While you plan a trip, the CRM shows matching vendor packages, group departures and your own earlier itineraries, and can start a quote from any of them.
 - Net rates are visible only to people whose role allows it. They never appear on a PDF, guest page or message.
 
@@ -97,6 +97,16 @@ The CRM works these out from what has happened, so nobody has to keep them up to
 - A booking holds payments, the traveller list with document checks, and what you owe each vendor by date.
 - Invoices follow the GST number, address and SAC codes in **Admin, Settings** or on the website. Each website has its own number series, and an issued invoice can be cancelled but not edited. The tax rates and SAC codes are starting values, so have your CA check them first.
 - Feedback forms open from a link for one guest, or from a public link and QR code for each website. A rating of 3 stars or less creates a call for the trip's owner.
+
+## Guests who pay in another currency
+
+- Save your rates first in Admin, Settings. Each currency has two: what you pay vendors at, and what a guest's payment brings in. **Get today's rates** fills them from the bank rate, less or plus the charges you allow for.
+- A lead with a foreign phone number gets that country's currency. Change it with **Pays in**. New quotes for that lead start in the same currency.
+- On any quote, open Hotels and price and choose **Change** beside Currency. Prices already entered are converted.
+- PDFs, guest pages, WhatsApp messages, emails, receipts and invoices use the guest's currency. Your costs, margins, vendor bills, dashboard and CA export stay in rupees.
+- When you record a foreign payment, enter the rupees your bank credited as well.
+- Guests abroad never see UPI. They see bank accounts with a SWIFT code or IBAN, and payment links. Add them in Admin, Payments.
+- An invoice in foreign currency also prints its rupee values and exchange rate. Ask your CA which day's rate to use, and how GST and TCS apply to a guest who lives abroad.
 
 ## Run it on your computer
 

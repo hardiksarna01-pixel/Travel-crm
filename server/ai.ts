@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
 import { z } from 'zod'
+import { CURRENCIES } from '../shared/currency'
 
 /** Netlify's AI Gateway sets these for functions on credit-based plans; a key added by hand works the same way. */
 export const aiReady = () => !!process.env.ANTHROPIC_API_KEY
@@ -39,7 +40,7 @@ export async function draftTrip(brief: string, today: string): Promise<AiTrip> {
 
 const LeadOut = z.object({
   name: z.string(), phone: z.string(), email: z.string(), city: z.string(), destination: z.string(), service: z.enum(['package', 'flights', 'hotels', 'cabs', 'activities', 'visa']).describe('What they asked for. Use package when they want two or more of these, or a full trip'), travel_date: z.string().describe('YYYY-MM-DD or empty'),
-  nights: z.number().int().nullable(), adults: z.number().int(), children: z.number().int(), budget: z.number().nullable().describe('Total budget in rupees'), message: z.string().describe('One or two sentence summary of what they want'),
+  nights: z.number().int().nullable(), adults: z.number().int(), children: z.number().int(), budget: z.number().nullable().describe('Total budget, in the currency below'), currency: z.enum(CURRENCIES as [string, ...string[]]).describe('Currency of the budget. INR when it is not stated'), message: z.string().describe('One or two sentence summary of what they want'),
 })
 export async function parseLead(text: string, today: string) {
   const client = new Anthropic({ maxRetries: 1, timeout: 40_000 })
@@ -56,7 +57,7 @@ const OffersOut = z.object({ offers: z.array(z.object({
   vendor_name: z.string().describe('The travel company that sent this. Empty when it is not stated'), vendor_phone: z.string(), vendor_email: z.string(),
   kind: z.enum(['package', 'flights', 'hotels', 'cabs', 'activities', 'visa']), fixed_departure: z.boolean().describe('True for group tours that leave on set dates'),
   title: z.string().describe('Short name in sentence case, without the price or number of nights'), destination: z.string(), nights: z.number().int().nullable(),
-  price: z.number().describe('Net rate per adult on twin sharing for a package. 0 when no price is given'), currency: z.enum(['INR', 'USD', 'AED', 'EUR', 'THB', 'SGD', 'GBP', 'MYR', 'NPR', 'LKR']),
+  price: z.number().describe('Net rate per adult on twin sharing for a package. 0 when no price is given'), currency: z.enum(CURRENCIES as [string, ...string[]]),
   unit: z.enum(['person', 'night', 'vehicle', 'total']), valid_from: z.string().describe('YYYY-MM-DD or empty'), valid_to: z.string().describe('YYYY-MM-DD or empty'),
   departures: z.array(z.object({ date: z.string().describe('YYYY-MM-DD'), seats: z.number().int().nullable(), price: z.number().nullable().describe('Only when this date has its own price') })),
   days: z.array(z.object({ title: z.string(), city: z.string(), text: z.string(), activities: z.array(z.string()), breakfast: z.boolean(), lunch: z.boolean(), dinner: z.boolean() })),
