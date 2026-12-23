@@ -14,6 +14,7 @@ import { makeInvoice, makeReceipt, makeTripPdf } from '../lib/pdf'
 import { oops, toast, useApp } from '../lib/app'
 import { lengthText, span } from '../../shared/kinds'
 import { Area, Btn, In, Modal, Pick, Seg } from './kit'
+import { siteUrl } from '../lib/site'
 
 export interface EmailAbout { brand: Brand; lead?: Lead; booking?: Booking; it?: Itinerary; itId?: string | null; invoice?: Invoice; payment?: Payment; start: string }
 const b64 = (b: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error('A PDF could not be read.')); r.readAsDataURL(b) })
@@ -42,9 +43,9 @@ export function EmailBox({ onClose, onSent, ...a }: EmailAbout & { onClose: () =
     let on = true; setLink('')
     const make = async () => {
       if (!t) return ''
-      if (t.link === 'trip' && it) { const tok = it.share_token || (await api.post<{ share_token: string }>(`/itineraries/${it.id}/share`, { on: true })).share_token; if (!it.share_token) { it.share_token = tok; qc.invalidateQueries({ queryKey: ['itinerary'] }) } return `${location.origin}/t/${tok}` }
-      if (t.link === 'invoice' && invoice) return `${location.origin}/i/${invoice.token}`
-      if (t.link === 'feedback' && (booking || lead)) { const f = await api.post<Feedback>('/feedback/link', { booking_id: booking?.id || null, lead_id: booking ? null : lead?.id || null, form_id: formsOf(settings.forms)[0].id }); qc.invalidateQueries({ queryKey: ['feedback'] }); return `${location.origin}/f/${f.token}` }
+      if (t.link === 'trip' && it) { const tok = it.share_token || (await api.post<{ share_token: string }>(`/itineraries/${it.id}/share`, { on: true })).share_token; if (!it.share_token) { it.share_token = tok; qc.invalidateQueries({ queryKey: ['itinerary'] }) } return `${siteUrl()}/t/${tok}` }
+      if (t.link === 'invoice' && invoice) return `${siteUrl()}/i/${invoice.token}`
+      if (t.link === 'feedback' && (booking || lead)) { const f = await api.post<Feedback>('/feedback/link', { booking_id: booking?.id || null, lead_id: booking ? null : lead?.id || null, form_id: formsOf(settings.forms)[0].id }); qc.invalidateQueries({ queryKey: ['feedback'] }); return `${siteUrl()}/f/${f.token}` }
       if (t.link === 'website') return brand.domain.includes('.') ? `https://${brand.domain}` : ''
       if (t.link === 'whatsapp') { const n = phoneDigits(brand.whatsapp || me.phone || brand.phone); return n ? `https://wa.me/${n}` : '' }
       return ''
@@ -53,7 +54,7 @@ export function EmailBox({ onClose, onSent, ...a }: EmailAbout & { onClose: () =
   }, [t, it, invoice, booking, lead, brand, me.phone, settings.forms, qc])
   if (!t) return null
   const words = emailIn(t, lang), facts = factsOf(a, it, me), cover = it && coverRef(it.doc), subject = own?.subject ?? fillEmail(words.subject, facts, true), text = own?.body ?? fillEmail(words.body, facts)
-  const parts: EmailParts = { brand, origin: location.origin, facts, href: link || undefined, button: words.button, photo: t.photo && cover ? location.origin + mediaUrl(cover) : undefined }, html = emailHtml(subject, text, parts), plain = emailText(text, parts)
+  const parts: EmailParts = { brand, origin: siteUrl(), facts, href: link || undefined, button: words.button, photo: t.photo && cover ? siteUrl() + mediaUrl(cover) : undefined }, html = emailHtml(subject, text, parts), plain = emailText(text, parts)
   const addrs = to.split(/[\s,;]+/).filter(Boolean), good = addrs.length > 0 && addrs.length < 6 && addrs.every((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)), leadId = lead?.id || booking?.lead_id || it?.lead_id
   const done = () => { for (const k of ['lead', 'leads', 'tasks', 'feedback', 'itinerary', 'itineraries']) qc.invalidateQueries({ queryKey: [k] }) }
   const draw = (k: string) => k === 'trip' ? makeTripPdf({ doc: it!.doc, brand, theme: it!.theme, ref: it!.ref, agent: { name: me.name, phone: me.phone } }) : k === 'invoice' ? makeInvoice({ inv: invoice!, brand }) : makeReceipt({ booking: booking!, payment: payment!, brand })

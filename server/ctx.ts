@@ -6,7 +6,7 @@ import type { Db, Q, Row } from './db'
 import { insert, Where } from './db'
 import { uid } from '../shared/format'
 
-export type Env = { Variables: { db: Db; me: Me } }
+export type Env = { Bindings: { site?: string }; Variables: { db: Db; me: Me } }
 export type C = Context<Env>
 export const router = () => new Hono<Env>()
 

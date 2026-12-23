@@ -21,6 +21,7 @@ import { ScheduleEditor } from '../ui/BookForm'
 import { RateIn } from '../ui/Rates'
 import { Area, Btn, confirmBox, ErrorCard, In, Modal, Page, Pick, Rupee, Seg, Skel, Stars, Tag } from '../ui/kit'
 import { BK, BkStatus, PaidBar } from './Bookings'
+import { siteUrl } from '../lib/site'
 
 function Pay({ b, onClose, done }: { b: Booking; onClose: () => void; done: () => void }) {
   const { brand } = useApp(), cur = b.currency, abroad = isForeign(cur), ways = payIn(brand(b.brand_id)?.pay, cur), modeOf: Record<PayKind, string> = { bank: 'Bank transfer', upi: 'UPI', link: 'Payment link', other: '' }
@@ -44,7 +45,7 @@ function EditBk({ b, onClose, done }: { b: Booking; onClose: () => void; done: (
 }
 function AskFeedback({ b, onClose, email }: { b: Booking; onClose: () => void; email: () => void }) {
   const { brand, me, settings } = useApp(), forms = formsOf(settings.forms), over = !!b.end_date && b.end_date < todayIST(), qc = useQueryClient(), [fid, setFid] = useState((over ? forms[0] : b.start_date && b.start_date <= todayIST() ? forms.find((f) => f.id === 'during') || forms[0] : forms[0]).id), [lang, setLang] = useState<WaLang>(() => (localStorage.getItem('crm.lang') as WaLang) || 'en'), [own, setOwn] = useState<string | null>(null), wa = phoneDigits(b.phone)
-  const q = useQuery({ queryKey: ['feedback-link', b.id, fid], retry: false, queryFn: () => api.post<Feedback>('/feedback/link', { booking_id: b.id, form_id: fid }) }), url = q.data ? `${location.origin}/f/${q.data.token}` : ''
+  const q = useQuery({ queryKey: ['feedback-link', b.id, fid], retry: false, queryFn: () => api.post<Feedback>('/feedback/link', { booking_id: b.id, form_id: fid }) }), url = q.data ? `${siteUrl()}/f/${q.data.token}` : ''
   useEffect(() => { if (q.data) qc.invalidateQueries({ queryKey: ['feedback'] }) }, [q.data, qc])
   const text = own ?? (url && waLink('feedback', { lang, name: b.customer, destination: b.destination, link: url, brand: brand(b.brand_id)!, agent: me.name }))
   return <Modal open onClose={onClose} title="Ask for feedback" foot={<><Btn icon={<Mail size={16} />} onClick={email}>Email</Btn><Btn icon={<Copy size={16} />} disabled={!url} onClick={async () => { await copyText(url); toast('Link copied') }}>Copy link</Btn><a className={`btn btn-w ${wa && url && !q.data?.done_at ? '' : 'opacity-50 pointer-events-none'}`} target="_blank" rel="noreferrer" href={`https://wa.me/${wa}?text=${encodeURIComponent(text)}`} onClick={onClose}><MessageCircle size={18} />Open in WhatsApp</a></>}>

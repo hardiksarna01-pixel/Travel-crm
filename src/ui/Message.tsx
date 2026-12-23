@@ -11,6 +11,7 @@ import { nextDue, type WaLang } from '../../shared/whatsapp'
 import { api, copyText, qs } from '../lib/api'
 import { ago, oops, soon, toast, useApp } from '../lib/app'
 import { Area, Btn, ErrorCard, Modal, Pick, Rupee, Seg, Skel, Tag } from './kit'
+import { siteUrl } from '../lib/site'
 
 export interface Send { task?: Task; lead?: string | null; booking?: string | null }
 const NEXT: [string, string, () => Date][] = [['1', 'Tomorrow, 11 am', () => soon(11, 1)], ['3', 'In 3 days', () => soon(11, 3)], ['7', 'In a week', () => soon(11, 7)], ['30', 'In a month', () => soon(11, 30)]]
@@ -27,8 +28,8 @@ export function MessageBox({ items, onClose }: { items: Send[]; onClose: () => v
   const br = brand(f?.booking?.brand_id || f?.lead?.brand_id), due = f?.booking ? nextDue(f.booking) : null, inCur = f?.booking?.currency || f?.it?.currency || 'INR'
   // Links are made only when the chosen message uses one.
   const links = useQuery({ queryKey: ['msg-links', lead, bid, f?.it?.id, uses.includes('itinerary_link'), uses.includes('feedback_link')], enabled: !!f && (uses.includes('itinerary_link') || uses.includes('feedback_link')), retry: false, staleTime: Infinity, queryFn: async () => ({
-    itinerary_link: uses.includes('itinerary_link') && f!.it ? `${location.origin}/t/${f!.it.share_token || (await api.post<{ share_token: string }>(`/itineraries/${f!.it.id}/share`, { on: true })).share_token}` : '',
-    feedback_link: uses.includes('feedback_link') ? `${location.origin}/f/${(await api.post<Feedback>('/feedback/link', { booking_id: f!.booking?.id || null, lead_id: f!.booking ? null : f!.lead?.id || null, form_id: formsOf(settings.forms)[0].id })).token}` : '',
+    itinerary_link: uses.includes('itinerary_link') && f!.it ? `${siteUrl()}/t/${f!.it.share_token || (await api.post<{ share_token: string }>(`/itineraries/${f!.it.id}/share`, { on: true })).share_token}` : '',
+    feedback_link: uses.includes('feedback_link') ? `${siteUrl()}/f/${(await api.post<Feedback>('/feedback/link', { booking_id: f!.booking?.id || null, lead_id: f!.booking ? null : f!.lead?.id || null, form_id: formsOf(settings.forms)[0].id })).token}` : '',
   }) })
   const reset = () => { setId(''); setOwn(null); setAsk(0); setNext(''); setOpened('') }
   useEffect(() => { reset() }, [n])

@@ -6,6 +6,7 @@ import { uid } from '../../shared/format'
 import { api } from '../lib/api'
 import { oops, toast, useApp } from '../lib/app'
 import { Btn, confirmBox, Field, In, Modal, Pick, Seg, Switch } from './kit'
+import { siteUrl } from '../lib/site'
 
 /** WhatsApp shows *words* in bold. */
 const Bold = ({ s }: { s: string }) => <>{s.split(/(\*[^*\n]+\*)/g).map((x, i) => (/^\*[^*\n]+\*$/.test(x) ? <b key={i} className="font-semibold">{x.slice(1, -1)}</b> : x))}</>
@@ -14,7 +15,7 @@ function TextEditor({ t: t0, all, isNew, onClose }: { t: FollowText; all: Follow
   const { reload, me, brands, brandId } = useApp(), [t, set0] = useState(t0), set = (p: Partial<FollowText>) => set0((x) => ({ ...x, ...p })), [lang, setLang] = useState<'en' | 'hi'>('en'), [busy, setBusy] = useState(false), area = useRef<HTMLTextAreaElement>(null), orig = DEFAULT_TEXTS.find((x) => x.id === t0.id), b = brands.find((x) => x.id === brandId) || brands.find((x) => x.active)!
   const w = t[lang], add = (s: string) => { const el = area.current, at = el?.selectionStart ?? w.length, end = el?.selectionEnd ?? at; set({ [lang]: w.slice(0, at) + s + w.slice(end) }); requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + s.length, at + s.length) }) }
   const save = async (texts: FollowText[], msg: string) => { setBusy(true); try { await api.put('/templates/texts', { texts }); await reload(); toast(msg); onClose() } catch (e) { oops(e) } finally { setBusy(false) } }
-  const facts = { ...SAMPLE_FACTS, agent: me.name.split(' ')[0], agent_phone: me.phone || b.phone, website: b.name, valid_till: '18 Feb 2027', itinerary_link: `${location.origin}/t/…`, feedback_link: `${location.origin}/f/…`, ways_to_pay: '*UPI*: yourname@bank' } as Record<string, string>
+  const facts = { ...SAMPLE_FACTS, agent: me.name.split(' ')[0], agent_phone: me.phone || b.phone, website: b.name, valid_till: '18 Feb 2027', itinerary_link: `${siteUrl()}/t/…`, feedback_link: `${siteUrl()}/f/…`, ways_to_pay: '*UPI*: yourname@bank' } as Record<string, string>
   return <Modal open size="xl" onClose={onClose} title={isNew ? 'New message' : t0.name} foot={<>{!isNew && (orig ? <Btn kind="g" className="mr-auto" onClick={() => set0(orig)}>Back to original words</Btn> : <Btn kind="g" className="mr-auto" onClick={async () => { if (await confirmBox(`Delete ${t0.name}?`, 'Plans that use it will suggest another message.')) save(all.filter((x) => x.id !== t0.id), 'Message deleted') }}>Delete</Btn>)}<Btn onClick={onClose}>Cancel</Btn><Btn kind="p" busy={busy} disabled={!t.name.trim() || !t.en.trim()} onClick={() => save(isNew ? [...all, t] : all.map((x) => (x.id === t0.id ? t : x)), 'Message saved')}>Save</Btn></>}>
     <div className="grid lg:grid-cols-[minmax(0,1fr)_340px] gap-6"><div className="grid gap-3.5 content-start"><div className="grid sm:grid-cols-2 gap-3"><In label="Name, seen by staff" value={t.name} onChange={(e) => set({ name: e.target.value })} /><Pick label="Used for" value={t.use} onChange={(e) => set({ use: e.target.value as FollowText['use'] })}>{TEXT_USES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</Pick></div>
       <Seg label="Language" value={lang} onChange={setLang} items={[['en', 'English'], ['hi', 'Hinglish']]} />

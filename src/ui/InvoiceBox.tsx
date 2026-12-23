@@ -13,6 +13,7 @@ import { EmailBox } from './EmailBox'
 import { Area, Btn, Field, In, Modal, Pick, Rupee, Seg, Switch, Tag } from './kit'
 import { PdfView } from './PdfView'
 import { CurOptions, RateIn } from './Rates'
+import { siteUrl } from '../lib/site'
 
 const Money2 = ({ label, value, onChange, wrap }: { label: string; value: number; onChange: (n: number) => void; wrap?: string }) => <Field label={label} className={wrap}>{(id) => <input id={id} type="number" min={0} step="0.01" className="field num" value={value || ''} onChange={(e) => onChange(+e.target.value || 0)} />}</Field>
 const blank = (brand: Brand): Booking => ({ id: '', ref: 0, lead_id: null, itinerary_id: null, brand_id: brand.id, owner_id: null, customer: '', phone: '', email: '', destination: '', start_date: null, end_date: null, currency: 'INR', fx: 1, total: 0, status: 'confirmed', schedule: [], travellers: [], notes: '', created_at: '', paid: 0 })
@@ -49,7 +50,7 @@ export function InvoiceForm({ booking, edit, from, kind: k0 = 'tax', onClose, on
 /** One invoice: the real PDF with everything you can do to it. */
 export function InvoiceSheet({ inv: i, booking, onClose }: { inv: Invoice; booking?: Booking; onClose: () => void }) {
   const { brand: byId, can, me } = useApp(), brand = byId(i.brand_id)!, qc = useQueryClient(), [act, setAct] = useState<'' | 'email' | 'edit' | 'credit' | 'bill' | 'cancel'>(''), [why, setWhy] = useState(''), [busy, setBusy] = useState('')
-  const url = `${location.origin}/i/${i.token}`, live = i.status === 'issued', man = can('invoices.manage'), lang = (localStorage.getItem('crm.lang') as WaLang) || 'en', wa = phoneDigits(i.doc.buyer.phone)
+  const url = `${siteUrl()}/i/${i.token}`, live = i.status === 'issued', man = can('invoices.manage'), lang = (localStorage.getItem('crm.lang') as WaLang) || 'en', wa = phoneDigits(i.doc.buyer.phone)
   const done = () => { for (const k of ['invoices', 'lead']) qc.invalidateQueries({ queryKey: [k] }); onClose() }
   if (act === 'email') return <EmailBox brand={brand} booking={booking} invoice={i} start="invoice" onClose={() => setAct('')} />
   if (act === 'edit') return <InvoiceForm edit={i} booking={booking} onClose={() => setAct('')} onDone={done} />

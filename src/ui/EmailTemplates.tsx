@@ -8,6 +8,7 @@ import { api } from '../lib/api'
 import { oops, toast, useApp } from '../lib/app'
 import { Preview } from './EmailBox'
 import { Btn, confirmBox, Field, In, Modal, Pick, Seg, Switch, Tag } from './kit'
+import { siteUrl } from '../lib/site'
 
 function Editor({ t: t0, all, isNew, onClose }: { t: EmailTemplate; all: EmailTemplate[]; isNew: boolean; onClose: () => void }) {
   const { reload, brands, brandId, me } = useApp(), [t, set0] = useState(t0), set = (p: Partial<EmailTemplate>) => set0((x) => ({ ...x, ...p })), [lang, setLang] = useState<WaLang>('en'), [bid, setBid] = useState(brandId || brands.find((b) => b.active)?.id || ''), [busy, setBusy] = useState(false), area = useRef<HTMLTextAreaElement>(null)
@@ -24,7 +25,7 @@ function Editor({ t: t0, all, isNew, onClose }: { t: EmailTemplate; all: EmailTe
         <Field label="Message" hint="A line is left out when its detail is missing, for example the dates of an open trip.">{(id) => <textarea ref={area} id={id} rows={14} className="field" value={w.body} onChange={(e) => put({ body: e.target.value })} />}</Field>
         <div><span className="lab">Add a detail</span><div className="flex flex-wrap gap-1.5">{FIELDS.map(([f, n]) => <button key={f} type="button" title={`{${f}}`} className="chip bg-sand border border-line hover:border-jamun" onClick={() => insert(`{${f}}`)}>{n}</button>)}{BLOCKS.map(([f, n]) => <button key={f} type="button" title={n} className="chip bg-jamun-t text-jamun border border-transparent hover:border-jamun" onClick={() => insert(`\n\n[${f}]\n\n`)}>{f[0].toUpperCase() + f.slice(1)}</button>)}</div></div>
         <div><Switch label="Show the trip’s cover photo" on={t.photo} onChange={(photo) => set({ photo })} /><Switch label="In use" sub="Off hides it from the list when staff write an email" on={t.on} onChange={(on) => set({ on })} /></div>
-      </div><div><Pick wrap="mb-3" label="Preview as" value={bid} onChange={(e) => setBid(e.target.value)}>{brands.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick><p className="mb-2 truncate"><span className="text-ink3">Subject </span><b className="font-medium">{subject}</b></p><Preview className="h-[60vh] min-h-96" html={emailHtml(subject, fillEmail(w.body, facts), { brand: b, origin: location.origin, facts, href: t.link === 'none' ? undefined : location.origin, button: w.button, photo: t.photo && pic ? location.origin + photoPath(`p:${pic.id}`, false) : undefined })} /></div></div>
+      </div><div><Pick wrap="mb-3" label="Preview as" value={bid} onChange={(e) => setBid(e.target.value)}>{brands.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick><p className="mb-2 truncate"><span className="text-ink3">Subject </span><b className="font-medium">{subject}</b></p><Preview className="h-[60vh] min-h-96" html={emailHtml(subject, fillEmail(w.body, facts), { brand: b, origin: siteUrl(), facts, href: t.link === 'none' ? undefined : siteUrl(), button: w.button, photo: t.photo && pic ? siteUrl() + photoPath(`p:${pic.id}`, false) : undefined })} /></div></div>
     </Modal>
   )
 }

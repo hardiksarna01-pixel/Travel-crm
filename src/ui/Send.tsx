@@ -9,6 +9,7 @@ import { oops, toast, useApp } from '../lib/app'
 import { makeTripPdf } from '../lib/pdf'
 import { EmailBox } from './EmailBox'
 import { Btn, In, Modal, Seg, Switch } from './kit'
+import { siteUrl } from '../lib/site'
 
 /** WhatsApp's own markup, shown the way the guest will see it. */
 function Bubble({ text }: { text: string }) {
@@ -17,7 +18,7 @@ function Bubble({ text }: { text: string }) {
 }
 export function SendBox({ it, doc, brand, theme, phone: phone0, lead, onClose, onSent, onShare }: { lead?: Lead; it: Itinerary; doc: ItineraryDoc; brand: Brand; theme: ThemeKey; phone: string; onClose: () => void; onSent: () => void; onShare: (t: string | null) => void }) {
   const { me } = useApp(), qc = useQueryClient(), [fmt, setFmt] = useState<WaFormat>('teaser'), [lang, setLang] = useState<WaLang>(() => (localStorage.getItem('crm.lang') as WaLang) || 'en'), [emoji, setEmoji] = useState(() => localStorage.getItem('crm.emoji') !== '0'), [link, setLink] = useState(!!it.share_token), [phone, setPhone] = useState(phone0), [edited, setEdited] = useState<string | null>(null), [busy, setBusy] = useState(''), [mail, setMail] = useState<Itinerary | null>(null)
-  const url = it.share_token ? `${location.origin}/t/${it.share_token}` : ''
+  const url = it.share_token ? `${siteUrl()}/t/${it.share_token}` : ''
   const auto = useMemo(() => waItinerary(doc, brand, fmt, { lang, emoji, link: link ? url : undefined, agent: me.name }), [doc, brand, fmt, lang, emoji, link, url, me.name]), text = edited ?? auto
   useEffect(() => { setEdited(null) }, [fmt, lang, emoji, link])
   const sent = async (channel: string) => { try { await api.post(`/itineraries/${it.id}/sent`, { channel }); for (const k of ['lead', 'leads', 'tasks']) qc.invalidateQueries({ queryKey: [k] }); onSent() } catch (e) { oops(e) } }
@@ -41,7 +42,7 @@ export function SendBox({ it, doc, brand, theme, phone: phone0, lead, onClose, o
           <In label="Guest’s WhatsApp number" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} hint={phone && wa.length < 11 ? 'Check this number. It looks short.' : undefined} />
           <a className={`btn btn-w ${wa ? '' : 'opacity-50 pointer-events-none'}`} aria-disabled={!wa} href={`https://wa.me/${wa}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" onClick={() => sent('WhatsApp')}><MessageCircle size={18} />Open in WhatsApp</a>
           <div className="grid grid-cols-2 gap-2"><Btn icon={<Copy size={16} />} onClick={async () => { await copyText(text); toast('Message copied', 'ok', it.status === 'draft' ? { label: 'Mark as sent', run: () => sent('WhatsApp') } : undefined) }}>Copy text</Btn><Btn busy={busy === 'pdf'} icon={'share' in navigator ? <Share2 size={16} /> : <FileDown size={16} />} onClick={sharePdf}>{'share' in navigator ? 'Share PDF' : 'Save PDF'}</Btn><Btn className="col-span-2" icon={<Mail size={16} />} onClick={() => setMail({ ...it, doc, theme })}>Write email</Btn></div>
-          {it.share_token && <div className="border-t border-line pt-3"><div className="flex items-center gap-2"><Link2 size={16} className="text-ink3 shrink-0" /><span className="truncate text-[14px] text-ink2">{url}</span></div><div className="flex gap-3 mt-1.5 text-[14px]"><button type="button" className="link" onClick={async () => { await copyText(url); toast('Link copied') }}>Copy link</button><a className="link inline-flex items-center gap-1" href={url} target="_blank" rel="noreferrer">Open<ExternalLink size={13} /></a><button type="button" className="text-chili font-medium" onClick={() => share(false)}>Turn off</button></div></div>}
+          {it.share_token && <div className="border-t border-line pt-3"><div className="flex items-center gap-2"><Link2 size={16} className="text-ink3 shrink-0" /><span className="truncate text-[14px] text-ink2">{url}</span></div><div className="flex gap-3 mt-1.5 text-[14px]"><button type="button" className="link" onClick={async () => { await copyText(url); toast('Link copied') }}>Copy link</button><a className="link inline-flex items-center gap-1" href={`/t/${it.share_token}`} target="_blank" rel="noreferrer">Open<ExternalLink size={13} /></a><button type="button" className="text-chili font-medium" onClick={() => share(false)}>Turn off</button></div></div>}
         </div>
       </div>
     </Modal>

@@ -154,7 +154,7 @@ export function createApp(connect: () => Promise<Db>) {
       db.query('SELECT * FROM roles ORDER BY system DESC, name'), db.query('SELECT data FROM settings'), db.query('SELECT 1 FROM leads WHERE is_sample LIMIT 1'),
     ])
     const adm = can(me, 'admin.brands')
-    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data, ...(can(me, 'costing.view') ? {} : { markup: undefined }) }, ai: aiReady(), mail: Object.fromEntries(brands.rows.filter((b) => me.all_brands || adm || me.brand_ids.includes(b.id)).map((b) => [b.id, mailFrom(b.slug)]).filter(([, f]) => f)), sample: !!sample.rows[0] })
+    return c.json({ me, users: users.rows, brands: brands.rows.filter((b) => adm || me.all_brands || me.brand_ids.includes(b.id)).map((b) => brandOut(b, adm)), roles: roles.rows, settings: { ...DEFAULT_SETTINGS, ...settings.rows[0]?.data, ...(can(me, 'costing.view') ? {} : { markup: undefined }) }, ai: aiReady(), mail: Object.fromEntries(brands.rows.filter((b) => me.all_brands || adm || me.brand_ids.includes(b.id)).map((b) => [b.id, mailFrom(b.slug)]).filter(([, f]) => f)), sample: !!sample.rows[0], site: c.env?.site || '' })
   })
   app.get('/pulse', async (c) => {
     const me = c.get('me'), db = c.get('db'), since = new Date(c.req.query('since') || Date.now()), w = scope(new Where(), me, 'l', 'leads.view_all')

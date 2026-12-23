@@ -9,6 +9,7 @@ import type { Me } from '../shared/types'
 import { ErrorCard, Skel } from './ui/kit'
 import { Login, NewPassword, Setup } from './pages/Auth'
 import { Shell } from './Shell'
+import { setSite } from './lib/site'
 
 const Home = lazy(() => import('./pages/Home')), Leads = lazy(() => import('./pages/Leads')), LeadPage = lazy(() => import('./pages/LeadPage')), ImportLeads = lazy(() => import('./pages/ImportLeads')), FollowUps = lazy(() => import('./pages/FollowUps')), Vendors = lazy(() => import('./pages/Vendors')), ImportOffers = lazy(() => import('./pages/ImportOffers'))
 const Itineraries = lazy(() => import('./pages/Itineraries')), Editor = lazy(() => import('./pages/Editor')), Bookings = lazy(() => import('./pages/Bookings')), BookingPage = lazy(() => import('./pages/BookingPage'))
@@ -22,7 +23,7 @@ function Staff() {
   const client = useQueryClient()
   const s = useQuery({ queryKey: ['session'], queryFn: () => api.get<{ me: Me | null; setup?: boolean; code?: boolean }>('/session') })
   const ready = !!s.data?.me && !s.data.me.must_change
-  const b = useQuery({ queryKey: ['boot'], queryFn: () => api.get<Boot>('/boot'), enabled: ready, staleTime: 60000 })
+  const b = useQuery({ queryKey: ['boot'], queryFn: async () => { const d = await api.get<Boot>('/boot'); setSite(d.site); return d }, enabled: ready, staleTime: 60000 })
   useEffect(() => { const f = () => { client.setQueryData(['session'], { me: null }) }; window.addEventListener('signed-out', f); return () => window.removeEventListener('signed-out', f) }, [client])
   if (s.isPending) return <Wait />
   if (s.isError) return <ErrorCard e={s.error} retry={() => s.refetch()} />

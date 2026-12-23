@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createApp, normaliseLead } from '../server/app'
+import { mainAddress } from '../server/site'
 import { connectLocal, type Db } from '../server/db'
 import { buildFromDestination, DESTINATIONS } from '../shared/destinations'
 import { DEFAULT_SETTINGS } from '../shared/types'
@@ -355,5 +356,19 @@ describe('invoices, feedback and email', () => {
       expect((await other.post('/mail/send', { ...m, brand_id: brands[1].id })).status).toBe(404); expect((await agent.post('/mail/send', { ...m, to: ['a@b.com\r\nBcc: x@y.com'] })).status).toBe(400)
       expect((await agent.get(`/leads/${lead.id}`)).body.activities.some((a: any) => a.type === 'email' && a.body.includes('Trip.pdf'))).toBe(true)
     } finally { delete process.env.SMTP_URL; delete process.env.MAIL_FROM; srv.close() }
+  })
+})
+
+describe('main address for customer links', () => {
+  it('uses the site address on every production deploy, and nothing on previews', () => {
+    const at = (url?: string, context?: string) => mainAddress({ site: { url }, deploy: { context } })
+    expect(at('https://travdealscrm.netlify.app', 'production')).toBe('https://travdealscrm.netlify.app')
+    expect(at('http://crm.travdeals.in/', 'production')).toBe('https://crm.travdeals.in')
+    expect([at('https://travdealscrm.netlify.app', 'deploy-preview'), at('https://travdealscrm.netlify.app', 'branch-deploy'), at(undefined, 'production'), at('nonsense', 'production'), mainAddress(undefined)]).toEqual(['', '', '', '', ''])
+  })
+  it('reaches signed-in staff', async () => {
+    const login = await app.request('/api/login', { method: 'POST', body: JSON.stringify({ email: 'boss@example.com', password: 'boss-pass-1' }), headers: { 'x-crm': '1', 'content-type': 'application/json' } }), cookie = login.headers.get('set-cookie')!.split(';')[0]
+    const boot = async (env?: object) => ((await (await app.request('/api/boot', { headers: { cookie } }, env)).json()) as { site: string }).site
+    expect(await boot({ site: 'https://travdealscrm.netlify.app' })).toBe('https://travdealscrm.netlify.app'); expect(await boot()).toBe('')
   })
 })

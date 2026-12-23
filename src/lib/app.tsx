@@ -4,7 +4,7 @@ import type { Brand, Me, Permission, Role, Settings, User } from '../../shared/t
 import { payFor } from '../../shared/pay'
 import { api } from './api'
 
-export interface Boot { me: Me; users: Pick<User, 'id' | 'name' | 'role' | 'active' | 'all_brands' | 'brand_ids'>[]; brands: Brand[]; roles: Role[]; settings: Settings; ai: boolean; sample: boolean; /** Sending address for each website that can send email. */ mail: Record<string, string> }
+export interface Boot { me: Me; users: Pick<User, 'id' | 'name' | 'role' | 'active' | 'all_brands' | 'brand_ids'>[]; brands: Brand[]; roles: Role[]; settings: Settings; ai: boolean; sample: boolean; /** Sending address for each website that can send email. */ mail: Record<string, string>; /** Main address of the live site, empty on previews and on a developer’s computer. */ site: string }
 interface Ctx extends Boot { can: (p: Permission) => boolean; brandId: string; setBrandId: (id: string) => void; brand: (id?: string | null) => Brand | undefined; userName: (id?: string | null) => string; reload: () => Promise<unknown> }
 const C = createContext<Ctx>(null!)
 export const useApp = () => useContext(C)

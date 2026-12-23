@@ -11,6 +11,8 @@ One CRM for every travel website you run: leads, follow-ups, vendor packages, it
    - **Any other Postgres** (Neon, Supabase and so on): add its connection string as `DATABASE_URL`.
 4. Deploy, open the site, enter your setup code and create the admin account. Tables are created on the first request.
 
+Links sent to customers always use the site's main address, even if you open the CRM from one of Netlify's per-deploy addresses. If you add your own domain in Netlify and make it the primary domain, new links use that.
+
 | Variable | Needed | What it does |
 | --- | --- | --- |
 | `SETUP_CODE` | Strongly advised | Asked once, when the first admin account is created |
