@@ -1,0 +1,70 @@
+import { z } from 'zod'
+import { payName, payProblem } from '../shared/pay'
+import { ALL_PERMISSIONS, PRIORITIES, STAGES } from '../shared/types'
+
+const s = (max: number) => z.string().trim().max(max)
+const txt = (max: number) => s(max).default('')
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().or(z.literal('').transform(() => null))
+const int = (min: number, max: number) => z.coerce.number().int().min(min).max(max)
+const amt = z.coerce.number().min(0).max(1e10)
+
+export const leadFields = z.object({
+  brand_id: s(40).min(1), name: s(120).min(1, 'Enter the guest’s name'), phone: s(30), email: s(160), city: s(80), destination: s(120),
+  travel_date: date, nights: int(0, 90).nullable(), adults: int(0, 500), children: int(0, 200), budget: amt.nullable(),
+  status: z.enum(STAGES), priority: z.enum(PRIORITIES), source: s(40), message: s(4000), owner_id: s(40).nullable(),
+  lost_reason: s(80), value: amt, utm_source: s(120), utm_medium: s(120), utm_campaign: s(160), page_url: s(500),
+}).partial()
+export const leadNew = leadFields.required({ brand_id: true, name: true })
+
+const id = s(40)
+const strs = (n: number, len = 400) => z.array(s(len)).max(n).default([])
+export const docSchema = z.object({
+  title: txt(160), subtitle: txt(240), customer: txt(120), destination: txt(120),
+  scene: z.enum(['dubai', 'jungle', 'kerala', 'rajasthan', 'himalaya', 'beach', 'kashmir', 'temple', 'city', 'alps', 'taj', 'voyage']).default('voyage'),
+  cover_media_id: id.nullable().default(null), start_date: txt(10), valid_till: txt(10),
+  nights: int(0, 90).default(1), adults: int(0, 500).default(2), children: int(0, 200).default(0), international: z.boolean().default(false),
+  intro: txt(3000), highlights: strs(20),
+  days: z.array(z.object({
+    id, title: txt(160), city: txt(80), text: txt(3000), activities: strs(20),
+    meals: z.object({ b: z.boolean(), l: z.boolean(), d: z.boolean() }).default({ b: false, l: false, d: false }), stay: txt(160), transfer: txt(300), media_id: id.nullable().default(null), pics: z.record(z.string().max(400), id).optional(),
+  })).max(60).default([]),
+  options: z.array(z.object({
+    id, name: txt(60), adult: amt.default(0), child: amt.default(0), total: amt.default(0),
+    hotels: z.array(z.object({ id, city: txt(80), name: txt(160), stars: int(0, 7).default(0), nights: int(0, 90).default(1), room: txt(120), meal: txt(120) })).max(30).default([]),
+  })).min(1).max(5),
+  flights: z.array(z.object({ id, from: txt(60), to: txt(60), airline: txt(60), number: txt(20), date: txt(10), depart: txt(10), arrive: txt(10) })).max(20).default([]),
+  inclusions: strs(40), exclusions: strs(40), notes: strs(40), payment_terms: txt(3000), cancellation: txt(3000),
+  pictures: z.enum(['photo', 'art']).default('photo'), credits: z.record(id, s(300)).optional(),
+  price_mode: z.enum(['per_person', 'total']).default('per_person'), discount: amt.default(0), gst_mode: z.enum(['extra', 'included', 'none']).default('extra'),
+  gst_pct: z.coerce.number().min(0).max(50).default(5), tcs_pct: z.coerce.number().min(0).max(50).default(0),
+  show: z.object({ price: z.boolean(), breakup: z.boolean(), hotels: z.boolean(), flights: z.boolean(), terms: z.boolean(), bank: z.boolean(), dayArt: z.boolean() }),
+})
+export const costingSchema = z.object({ items: z.array(z.object({ id, label: txt(120), amount: amt.default(0) })).max(60), markup_pct: z.coerce.number().min(-100).max(500) })
+export const theme = z.enum(['essential', 'postcard', 'signature', 'maharaja', 'wilderness'])
+
+const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a colour like #7A1F4F')
+export const brandSchema = z.object({
+  name: s(80).min(1), domain: s(160), tagline: s(160), color: hex, accent: hex, logo_id: id.nullable(), scene: docSchema.shape.scene.unwrap(), theme,
+  phone: s(40), whatsapp: s(40), email: s(160), address: s(400), gstin: s(20), pay_ids: z.array(id).max(60), quote_prefix: s(8),
+  payment_terms: s(3000), cancellation: s(3000), terms: s(3000), assign_mode: z.enum(['round_robin', 'manual']), assign_user_ids: z.array(id).max(200), active: z.boolean(),
+}).partial()
+
+export const userSchema = z.object({
+  name: s(80).min(1), email: z.string().trim().toLowerCase().email('Enter a valid email'), phone: s(30), role: s(40), all_brands: z.boolean(), brand_ids: z.array(id).max(500),
+  active: z.boolean(), monthly_target: amt,
+}).partial()
+export const roleSchema = z.object({ name: s(40).min(1), description: s(200).default(''), permissions: z.array(z.enum(ALL_PERMISSIONS as [string, ...string[]])) })
+export const settingsSchema = z.object({
+  company_name: s(80).min(1), gst_pct: z.coerce.number().min(0).max(50), tcs_pct: z.coerce.number().min(0).max(50), quote_valid_days: int(1, 180), first_response_mins: int(1, 10000), auto_followup_days: int(0, 60),
+})
+const payMethod = z.object({ id, kind: z.enum(['bank', 'upi', 'link', 'other']), label: txt(60), on: z.boolean(), holder: txt(120), bank: txt(80), branch: txt(80), account: txt(40), type: txt(40), ifsc: txt(20), swift: txt(20), upi: txt(80), url: txt(400), note: txt(400) }).superRefine((m, c) => { const e = payProblem(m); if (e) c.addIssue({ code: 'custom', message: `${payName(m)}: ${e}` }) })
+export const paySchema = z.object({ pay: z.array(payMethod).max(40) })
+export const taskSchema = z.object({ lead_id: id.nullable(), owner_id: id, title: s(200).min(1), type: s(20), due_at: z.string().datetime({ offset: true }), done: z.boolean() }).partial()
+export const bookingSchema = z.object({
+  lead_id: id.nullable(), itinerary_id: id.nullable(), brand_id: id, owner_id: id.nullable(), customer: s(120).min(1), phone: s(30), destination: s(120), start_date: date, end_date: date,
+  total: amt, cost: amt, status: z.enum(['confirmed', 'travelling', 'completed', 'cancelled']), notes: s(4000),
+  schedule: z.array(z.object({ id, label: txt(80), amount: amt, due: txt(10) })).max(12),
+}).partial()
+export const paymentSchema = z.object({ amount: z.coerce.number().positive('Enter an amount').max(1e10), mode: s(40), account: txt(80), reference: txt(80), paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: txt(300) })
+export const campaignSchema = z.object({ brand_id: id, name: s(120).min(1), utm_campaign: s(160).min(1), platform: s(40), spend: amt, start_date: date, end_date: date, active: z.boolean() }).partial()
+export const password = z.string().min(8, 'Use at least 8 characters').max(200)
