@@ -88,7 +88,7 @@ The CRM works these out from what has happened, so nobody has to keep them up to
 
 ### Photographs
 
-- 684 photographs cover the 59 ready plans. A few sights have no freely licensed photo and print without one: `tests/photos.test.ts` lists them, so upload your own for those you sell often.
+- 692 photographs cover the 59 ready plans. A few sights have no freely licensed photo and print without one: `tests/photos.test.ts` lists them, so upload your own for those you sell often.
 - `shared/photos.json` lists the built-in photographs and the words that match each one to an activity. Files are in `public/photos`, with small versions in `public/photos/s`.
 - In the editor, **Days** shows the picture for each activity. Tap one to swap it, upload your own, or search Wikimedia Commons, which covers places outside the built-in list. **Find photos** fills the gaps for a whole trip.
 - Only licences that allow commercial use are offered. The photographer's credit is printed on the PDF and the guest page. The licences require it, so please leave it in.

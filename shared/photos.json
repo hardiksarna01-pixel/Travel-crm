@@ -298,6 +298,107 @@
 "url":"https://commons.wikimedia.org/wiki/File:Temple_of_Hercules,_Amman_(2).jpg"
 },
 {
+"id":"pampore-saffron",
+"name":"Pampore saffron fields",
+"at":"srinagar|pahalgam|kashmir",
+"m":[
+"pampore",
+"~saffron field",
+"~saffron"
+],
+"x":40,
+"by":"Partha S. Sahana",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/124018523@N04/13899621557"
+},
+{
+"id":"afrosiyob-train",
+"name":"Afrosiyob train",
+"at":"samarkand|tashkent|bukhara|uzbekistan",
+"m":[
+"afrosiyob",
+"afrosiab train"
+],
+"x":42,
+"by":"Michał Huniewicz",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/m1key-me/15907215340"
+},
+{
+"id":"kalaripayattu",
+"name":"Kalaripayattu show",
+"at":"kerala|thekkady|munnar|kochi|alleppey",
+"m":[
+"kalaripayattu",
+"kalarippayattu",
+"kalari"
+],
+"x":55,
+"by":"Bobinson K B",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/freemind/3660535629"
+},
+{
+"id":"heydar-aliyev-centre",
+"name":"Heydar Aliyev Centre",
+"at":"baku|azerbaijan",
+"m":[
+"heydar aliyev"
+],
+"x":34,
+"by":"Francisco Anzola",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/fran001/18606678662"
+},
+{
+"id":"hall-of-fame-leh",
+"name":"Hall of Fame, Leh",
+"at":"leh|ladakh",
+"m":[
+"~hall of fame"
+],
+"x":45,
+"by":"Sumeet Mondal",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/sumeetmondal/22240743356"
+},
+{
+"id":"echo-point-munnar",
+"name":"Echo Point, Munnar",
+"at":"munnar|kerala",
+"m":[
+"~echo point"
+],
+"low":true,
+"by":"Anoop Joy",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/anoopsworld/2869463295"
+},
+{
+"id":"chandanwari",
+"name":"Chandanwari",
+"at":"pahalgam|kashmir",
+"m":[
+"chandanwari"
+],
+"by":"Partha S. Sahana",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/124018523@N04/14063102716"
+},
+{
+"id":"goa-spice-farm",
+"name":"Spice plantation lunch",
+"at":"goa|ponda",
+"m":[
+"~spice plantation",
+"~spice farm",
+"~spice garden"
+],
+"by":"Nagarjun",
+"lic":"CC BY 2.0",
+"url":"https://www.flickr.com/photos/64924693@N00/6657361059/"
+},
+{
 "id":"phi-phi-islands",
 "name":"Phi Phi Islands by speedboat",
 "at":"phuket|phuket and krabi|krabi|phi phi",

@@ -5,7 +5,7 @@ import { PHOTOS, coverRef, photoFor } from '../shared/photos'
 
 // Steps that are not a sight, and sights we could not find a freely licensed photo of. They print without a picture.
 const PLAIN = /pick-?up|check-?(in|out)|leisure|at rest|acclimatisation|^bonfire|^bbq|^indian lunch|^cultural show|emporium|^mall road$/i
-const NO_PHOTO = ['Museum of the Future', 'Corbett Museum, Kaladhungi', 'Cheeyappara and Valara falls', 'Echo Point', 'Kalaripayattu show', 'Pampore saffron fields', 'Chandanwari', 'Atal Tunnel', 'Hall of Fame', 'Spice plantation lunch', 'Natural Bridge', 'North Bay', 'Kelingking Beach', 'Broken Beach', 'Bali swing', 'Wings of Time', 'Golden Bridge', 'Heydar Aliyev Centre', 'Afrosiyob train', 'Tashkent metro']
+const NO_PHOTO = ['Museum of the Future', 'Corbett Museum, Kaladhungi', 'Cheeyappara and Valara falls', 'Atal Tunnel', 'Natural Bridge', 'North Bay', 'Kelingking Beach', 'Broken Beach', 'Bali swing', 'Wings of Time', 'Golden Bridge', 'Tashkent metro']
 const cover = (destination: string) => coverRef({ cover_media_id: null, pictures: 'photo', destination, title: '' })
 
 describe('built-in photographs', () => {
