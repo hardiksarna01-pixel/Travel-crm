@@ -2,12 +2,11 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
-import { insert, migrate, Where, type Db, type Row } from './db'
+import { insert, migrate, Where, type Db } from './db'
 import { allow, checkPassword, hashPassword, sha, token } from './auth'
-import { body, brandOut, can, fail, log, need, nextOwner, scope, type C, type Env } from './ctx'
-import { startPlan, stopPlans } from './follow'
+import { capture, CORS, ip } from './capture'
+import { body, brandOut, can, fail, need, NO_OWNER, scope, type C, type Env } from './ctx'
 import { follow, leads, tasks } from './leads'
-import { serviceFrom } from '../shared/kinds'
 import { bookings, itineraries, media, publicTrip } from './trips'
 import { admin, campaigns, dashboard } from './admin'
 import { feedback, invoices, mail, publicFeedback, publicInvoice, templates } from './office'
@@ -17,12 +16,12 @@ import { aiReady, draftTrip, parseLead, readOffers } from './ai'
 import { password } from './schemas'
 import { seedBase } from './seed'
 import { ALL_PERMISSIONS, DEFAULT_SETTINGS, type Me } from '../shared/types'
-import { currencyForPhone, currencyIn } from '../shared/currency'
-import { phoneDigits, todayIST, uid } from '../shared/format'
+import { todayIST, uid } from '../shared/format'
+
+export { normaliseLead } from '../shared/intake'
 
 const DAYS = 30
 const secure = (c: C) => { const u = new URL(c.req.url); return u.protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https' }
-const ip = (c: C) => c.req.header('x-nf-client-connection-ip') || c.req.header('x-forwarded-for')?.split(',')[0].trim() || 'local'
 
 async function startSession(c: C, user_id: string) {
   const t = token(); await insert(c.get('db'), 'sessions', { token_hash: sha(t), user_id, expires_at: new Date(Date.now() + DAYS * 864e5) })
@@ -52,6 +51,8 @@ export function createApp(connect: () => Promise<Db>) {
   const app = new Hono<Env>().basePath('/api')
 
   app.onError((e, c) => {
+    // Without this header a website's own page could not read why its form failed.
+    if (c.req.path.startsWith('/api/capture/')) for (const [k, v] of Object.entries(CORS)) c.header(k, v)
     if (e instanceof HTTPException) return c.json({ error: e.message }, e.status)
     console.error(e)
     const noDb = /connection string|ECONNREFUSED|NETLIFY_DB_URL|MissingDatabase/i.test(String(e?.message) + e?.name)
@@ -67,38 +68,7 @@ export function createApp(connect: () => Promise<Db>) {
   })
   app.route('/public/trip', publicTrip); app.route('/public/invoice', publicInvoice); app.route('/public/feedback', publicFeedback)
 
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST, GET, OPTIONS' }
-  app.options('/capture/:key', (c) => c.body(null, 204, cors))
-  app.get('/capture/:key', async (c) => {
-    const b = (await c.get('db').query('SELECT name, data FROM brands WHERE capture_key = $1 AND active', [c.req.param('key')])).rows[0] || fail(404, 'Unknown form key.')
-    return c.json({ name: b.name, color: b.data.color }, 200, cors)
-  })
-  app.post('/capture/:key', async (c) => {
-    const db = c.get('db'), brand = (await db.query('SELECT * FROM brands WHERE capture_key = $1 AND active', [c.req.param('key')])).rows[0]
-    if (!brand) return c.json({ error: 'Unknown form key.' }, 404, cors)
-    if (!(await allow(db, `cap:${brand.id}:${ip(c)}`, 120, 10))) return c.json({ error: 'Too many enquiries. Please try again in a few minutes.' }, 429, cors)
-    const type = c.req.header('content-type') || '', isForm = type.includes('form')
-    const raw: Row = isForm ? await c.req.parseBody() : ((await c.req.json().catch(() => ({}))) as Row) || {}
-    if (raw.website_url || raw._gotcha) return c.json({ ok: true }, 200, cors) // honeypot filled by a bot
-    const f = normaliseLead(raw)
-    if (!f.phone && !f.email) return c.json({ error: 'Send a phone number or an email.' }, 400, cors)
-    const norm = phoneDigits(f.phone)
-    const result = await db.tx(async (q) => {
-      const old = norm ? (await q.query(`SELECT * FROM leads WHERE brand_id = $1 AND phone_norm = $2 AND status NOT IN ('won','lost') AND created_at > now() - interval '90 days' ORDER BY created_at DESC LIMIT 1`, [brand.id, norm])).rows[0] : null
-      if (old) {
-        await log(q, old.id, null, 'reenquiry', ['Enquired again', f.destination && `Destination: ${f.destination}`, f.message].filter(Boolean).join('\n'))
-        await q.query(`UPDATE leads SET last_activity_at = now(), updated_at = now(), priority = 'hot' WHERE id = $1`, [old.id])
-        if (old.owner_id) { await stopPlans(q, old.id); await insert(q, 'tasks', { id: uid(), lead_id: old.id, owner_id: old.owner_id, title: 'Enquired again: call now', type: 'call', due_at: new Date() }) }
-        return { id: old.id, repeat: true }
-      }
-      const owner = await nextOwner(q, brand), l = await insert(q, 'leads', { id: uid(), brand_id: brand.id, ...f, phone_norm: norm, owner_id: owner })
-      await startPlan(q, 'lead', l as never); await log(q, l.id, null, 'created', `Enquiry from ${brand.name}${f.utm_campaign ? `, campaign ${f.utm_campaign}` : ''}`); return { id: l.id, repeat: false }
-    })
-    const back = isForm && typeof raw.redirect === 'string' && /^https?:\/\//.test(raw.redirect) ? raw.redirect : ''
-    // Only redirect to the website that owns the form.
-    if (back) { const host = new URL(back).hostname.replace(/^www\./, ''); if (host === brand.domain.replace(/^www\./, '')) return c.redirect(back, 303) }
-    return c.json({ ok: true, repeat: result.repeat }, 200, cors)
-  })
+  app.route('/capture', capture)
 
   app.get('/session', async (c) => {
     const me = await whoami(c); if (me) return c.json({ me })
@@ -159,11 +129,14 @@ export function createApp(connect: () => Promise<Db>) {
   app.get('/pulse', async (c) => {
     const me = c.get('me'), db = c.get('db'), since = new Date(c.req.query('since') || Date.now()), w = scope(new Where(), me, 'l', 'leads.view_all')
     w.and(`a.type IN ('created','reenquiry','viewed','accepted','change_request','feedback')`).and('a.user_id IS NULL').and(`a.created_at > ${w.p(isNaN(+since) ? new Date() : since)}`)
-    const [ev, due] = await Promise.all([
+    // Only for people who already see everyone's leads, and only on their own websites.
+    const all = can(me, 'leads.view_all'), u = scope(new Where(), me, 'l', 'leads.view_all').and(NO_OWNER).and(`l.status NOT IN ('won','lost')`)
+    const [ev, due, free] = await Promise.all([
       db.query(`SELECT a.id, a.type, a.body, a.created_at, l.id AS lead_id, l.name, l.destination, l.brand_id FROM activities a JOIN leads l ON l.id = a.lead_id ${w.sql} ORDER BY a.created_at DESC LIMIT 20`, w.params),
       db.query('SELECT count(*)::int AS n FROM tasks WHERE owner_id = $1 AND done_at IS NULL AND due_at < now()', [me.id]),
+      all ? db.query(`SELECT l.brand_id, count(*)::int AS n FROM leads l ${u.sql} GROUP BY 1`, u.params) : null,
     ])
-    return c.json({ now: new Date().toISOString(), events: ev.rows, overdue: due.rows[0].n })
+    return c.json({ now: new Date().toISOString(), events: ev.rows, overdue: due.rows[0].n, unassigned: free?.rows || [] })
   })
   app.route('/leads', leads); app.route('/tasks', tasks); app.route('/follow', follow); app.route('/itineraries', itineraries); app.route('/bookings', bookings); app.route('/library', media); app.route('/campaigns', campaigns); app.route('/dashboard', dashboard); app.route('/admin', admin); app.route('/invoices', invoices); app.route('/feedback', feedback); app.route('/mail', mail); app.route('/vendors', vendors); app.route('/templates', templates)
 
@@ -183,29 +156,4 @@ export function createApp(connect: () => Promise<Db>) {
     try { return c.json(await parseLead(d.text, todayIST())) } catch (e) { console.error(e); return fail(502, 'Could not read that message. Please fill in the details by hand.') }
   })
   return app
-}
-
-/** Accepts our form, Google Ads lead forms, and the field names that Zapier, Pabbly, WordPress and Meta exports commonly send. */
-export function normaliseLead(raw: Row) {
-  const src: Row = { ...(raw.lead && typeof raw.lead === 'object' ? raw.lead : raw) }
-  const google = Array.isArray(raw.user_column_data)
-  if (google) for (const x of raw.user_column_data) src[String(x.column_id || x.column_name || '')] = x.string_value
-  if (Array.isArray(raw.field_data)) for (const x of raw.field_data) src[String(x.name)] = x.values?.[0]
-  const flat = new Map<string, string>()
-  for (const [k, v] of Object.entries(src)) if (['string', 'number'].includes(typeof v)) flat.set(k.toLowerCase().replace(/[^a-z0-9]/g, ''), String(v).trim())
-  const g = (max: number, ...keys: string[]) => { for (const k of keys) { const v = flat.get(k); if (v) return v.slice(0, max) } return '' }
-  const n = (v: string, max: number) => { const x = parseInt(v.replace(/[,\s₹$€£]/g, ''), 10); return Number.isFinite(x) && x >= 0 && x <= max ? x : null }
-  const day = g(40, 'traveldate', 'date', 'departuredate', 'checkin', 'startdate', 'dateoftravel'), iso = /^\d{4}-\d{2}-\d{2}/.test(day) ? day.slice(0, 10) : /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.test(day) ? day.replace(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/, (_, a, b, y) => `${y}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`) : null
-  const utm_source = g(120, 'utmsource'), utm_medium = g(120, 'utmmedium'), known = ['Google Ads', 'Meta Ads', 'WhatsApp', 'Website', 'Email', 'Referral']
-  const said = g(40, 'source', 'platform', 'leadsource'), paid = /cpc|paid|ads?|ppc/i.test(utm_medium)
-  const source = google ? 'Google Ads' : known.find((k) => k.toLowerCase() === said.toLowerCase()) || (/facebook|instagram|meta|^(fb|ig)$/i.test(said || (paid || !utm_medium ? utm_source : '')) ? 'Meta Ads' : /google/i.test(utm_source) && paid ? 'Google Ads' : g(5, 'gclid') ? 'Google Ads' : g(5, 'fbclid') ? 'Meta Ads' : 'Website')
-  const name = g(120, 'name', 'fullname', 'yourname', 'customername') || [g(60, 'firstname'), g(60, 'lastname')].filter(Boolean).join(' ')
-  const phone = g(30, 'phone', 'phonenumber', 'mobile', 'mobilenumber', 'contact', 'contactnumber', 'whatsapp', 'tel', 'yourphone', 'userphone')
-  const when = iso && !isNaN(+new Date(iso)) ? iso : null
-  return {
-    name: name || 'Website visitor', phone, email: g(160, 'email', 'emailaddress', 'youremail', 'useremail'), city: g(80, 'city', 'departurecity', 'from'),
-    destination: g(120, 'destination', 'package', 'tour', 'place', 'packagename', 'yourdestination'), service: serviceFrom(g(80, 'service', 'services', 'need', 'needs', 'interestedin', 'lookingfor', 'enquiryfor', 'enquirytype') || g(1500, 'message', 'comments', 'requirement', 'requirements')), travel_date: when, nights: n(g(6, 'nights', 'duration'), 90), adults: n(g(6, 'adults', 'pax', 'persons', 'travellers', 'travelers', 'noofpersons'), 500) || 2, children: n(g(6, 'children', 'kids'), 200) || 0,
-    budget: n(g(14, 'budget'), 1e10), currency: currencyIn(g(20, 'currency', 'budgetcurrency')) || currencyIn(g(40, 'budget')) || (g(14, 'budget') ? 'INR' : currencyForPhone(phone)), message: [g(3800, 'message', 'comments', 'requirement', 'requirements', 'yourmessage', 'notes', 'enquiry'), day && !when ? `Travel date: ${day}` : ''].filter(Boolean).join('\n'),
-    source, utm_source, utm_medium, utm_campaign: g(160, 'utmcampaign', 'campaign', 'campaignname') || (google ? String(raw.campaign_id || '') : ''), page_url: g(500, 'pageurl', 'page', 'url'),
-  }
 }

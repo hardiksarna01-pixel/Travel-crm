@@ -57,7 +57,7 @@ export default function Home() {
         <div className="flex flex-wrap items-center justify-between gap-3 mb-3"><h2 className="text-[21px]">{d?.wide === false ? 'My numbers' : b ? `${b.name} performance` : 'Business performance'}</h2><Seg label="Date range" value={r} onChange={setR} items={[['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['fy', 'This FY']]} /></div>
         {q.isError ? <ErrorCard e={q.error} retry={() => q.refetch()} /> : !d ? <Skel n={2} h={160} /> : <>
           <div className="card grid sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 lg:divide-x divide-line mb-5">
-            <Stat label="Enquiries" v={num(d.cur.leads)} d={<Delta now={d.cur.leads} was={d.prev.leads} />} sub={`${num(d.open.unassigned)} unassigned now`} />
+            <Stat label="Enquiries" v={num(d.cur.leads)} d={<Delta now={d.cur.leads} was={d.prev.leads} />} sub={d.wide && can('leads.view_all') ? `${num(d.open.unassigned)} unassigned now` : undefined} />
             <Stat label="Booked value" v={moneyShort(d.booked.value)} d={<Delta now={d.booked.value} was={d.booked_prev.value} />} sub={d.booked.margin ? `${moneyShort(d.booked.margin)} margin` : plural(d.booked.n, 'booking')} />
             <Stat label="Conversion" v={pct(d.cur.won, d.cur.leads)} sub={`${d.cur.won} of ${d.cur.leads} enquiries booked`} />
             <Stat label="Open pipeline" v={moneyShort(d.open.value)} sub={plural(d.open.n, 'open lead')} />

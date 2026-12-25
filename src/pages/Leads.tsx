@@ -7,7 +7,7 @@ import { LOST_REASONS, SOURCES, LEAD_STATES, STAGE_LABEL, STAGES, type Lead, typ
 import { fmtDate, moneyShort, num, pax, phoneDigits } from '../../shared/format'
 import { KIND_KEYS, KINDS } from '../../shared/kinds'
 import { api, qs } from '../lib/api'
-import { ago, oops, toast, useApp, useDebounced } from '../lib/app'
+import { ago, oops, toast, useApp, useDebounced, useUnassigned } from '../lib/app'
 import { Avatar, Btn, confirmBox, Empty, ErrorCard, StateChip, Modal, Page, Seg, Skel, STAGE_DOT, Tag } from '../ui/kit'
 import { MessageBox } from '../ui/Message'
 import { ExportLeads } from '../ui/ExportLeads'
@@ -53,13 +53,15 @@ export default function Leads() {
   const [sel, setSel] = useState<Set<string>>(new Set()), [drag, setDrag] = useState<Lead | null>(null), [write, setWrite] = useState<string[] | null>(null), [lost, setLost] = useState<string[] | null>(null), [out, setOut] = useState<'list' | 'picked' | null>(null)
   const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }), useSensor(KeyboardSensor, { keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] } }))
   const byStage = useMemo(() => { const m: Record<string, Lead[]> = {}; for (const l of board.data?.leads || []) (m[l.status] ||= []).push(l); return m }, [board.data])
-  const bulk = async (ids: string[], body: object, msg: string) => { try { await api.post('/leads/bulk', { ids, ...body }); toast(msg); setSel(new Set()) } catch (e) { oops(e) } finally { for (const k of ['leads', 'dashboard']) qc.invalidateQueries({ queryKey: [k] }) } }
+  const bulk = async (ids: string[], body: object, msg: string) => { try { await api.post('/leads/bulk', { ids, ...body }); toast(msg); setSel(new Set()) } catch (e) { oops(e) } finally { for (const k of ['leads', 'dashboard', 'pulse']) qc.invalidateQueries({ queryKey: [k] }) } }
   const move = (ids: string[], s: Stage, lost_reason = '') => {
     if (s === 'lost' && !lost_reason) return setLost(ids)
     if (view === 'board') qc.setQueryData<Board>(['leads', 'board', f], (o) => { if (!o) return o; const l = o.leads.find((x) => x.id === ids[0]); if (!l) return o; const c = { ...o.counts }, sh = (k: Stage, n: number) => { const x = c[k] || { n: 0, value: 0 }; c[k] = { n: x.n + n, value: x.value + n * l.value } }; sh(l.status, -1); sh(s, 1); return { counts: c, leads: [{ ...l, status: s }, ...o.leads.filter((x) => x.id !== l.id)] } })
     bulk(ids, { patch: { status: s, ...(lost_reason ? { lost_reason } : {}) } }, ids.length > 1 ? `${ids.length} leads moved to ${STAGE_LABEL[s]}` : `Moved to ${STAGE_LABEL[s]}`)
   }
   const end = (e: DragEndEvent) => { setDrag(null); const l = board.data?.leads.find((x) => x.id === e.active.id); if (l && e.over && e.over.id !== l.status) move([l.id], e.over.id as Stage) }
+  // The menu keeps this fresh. Only people who may see everyone's leads get a count.
+  const free = useUnassigned(), OPEN = 'new,contacted,quoted,negotiation'
   const rows = table.data?.leads || [], filtered = f.owner || f.source || f.service || f.state || f.from || f.to || status || q, team = users.filter((u) => u.active)
   const sel1 = 'field field-sm !w-auto'
   const empty = <Empty art="taj" title={filtered ? 'No leads match these filters' : 'No leads yet'} text={filtered ? 'Try removing a filter or searching for something else.' : 'Add a lead by hand, import a file, or connect your website forms from Admin, Websites.'} action={filtered ? <Btn onClick={() => { setText(''); setSp({}) }}>Clear filters</Btn> : undefined} />
@@ -70,13 +72,14 @@ export default function Leads() {
       <div role="group" aria-label="Lead status" className="flex gap-1.5 scroll-x pb-1 mb-3 -mx-4 px-4 md:mx-0 md:px-0">{([['', 'All', 'Every lead'], ...LEAD_STATES] as const).map(([k, name, hint]) => { const on = k ? f.state.split(',').includes(k) : !f.state, n = k ? counts?.find((x) => x.k === k)?.n || 0 : counts?.reduce((s, x) => s + x.n, 0); return <button key={k} type="button" title={hint} aria-pressed={on} onClick={() => { setSel(new Set()); put({ state: k, view }) }} className={`h-9 px-3.5 rounded-full border text-[14.5px] font-medium whitespace-nowrap inline-flex items-center gap-2 shrink-0 ${on ? 'bg-jamun border-jamun text-white' : 'bg-card border-line2 text-ink2 hover:border-jamun'}`}>{name}<span className={`num font-normal ${on ? '' : 'text-ink3'}`}>{n ?? ''}</span></button> })}</div>
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="relative w-full sm:w-64"><Search size={16} className="absolute left-2.5 top-2 text-ink3" /><input aria-label="Search leads" className="field field-sm pl-8" placeholder="Name, phone or destination" value={text} onChange={(e) => setText(e.target.value)} /></div>
-        {view === 'table' && <select aria-label="Stage" className={sel1} value={status} onChange={(e) => put({ status: e.target.value, view: 'table' })}><option value="">Any stage</option>{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>}
+        {view === 'table' && <select aria-label="Stage" className={sel1} value={status} onChange={(e) => put({ status: e.target.value, view: 'table' })}><option value="">Any stage</option><option value={OPEN}>All open stages</option>{STAGES.map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}</select>}
         {can('leads.view_all') && <select aria-label="Owner" className={sel1} value={f.owner} onChange={(e) => put({ owner: e.target.value })}><option value="">Anyone</option><option value="me">My leads</option><option value="none">Unassigned</option>{team.filter((u) => u.id !== me.id).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}
         <select aria-label="Needs" className={sel1} value={f.service} onChange={(e) => put({ service: e.target.value })}><option value="">Any need</option>{KIND_KEYS.map((k) => <option key={k} value={k}>{KINDS[k].one}</option>)}</select>
         <select aria-label="Source" className={sel1} value={f.source} onChange={(e) => put({ source: e.target.value })}><option value="">Any source</option>{SOURCES.map((s) => <option key={s}>{s}</option>)}</select>
         <span className="flex items-center gap-1.5"><input type="date" aria-label="From date" className={sel1} value={f.from} onChange={(e) => put({ from: e.target.value })} /><span className="text-ink3">to</span><input type="date" aria-label="To date" className={sel1} value={f.to} onChange={(e) => put({ to: e.target.value })} /></span>
         {filtered && <Btn kind="g" sm icon={<X size={15} />} onClick={() => { setText(''); setSp({ view }) }}>Clear</Btn>}
       </div>
+      {free > 0 && f.owner !== 'none' && <div role="status" className="flex flex-wrap items-center justify-between gap-3 bg-gold-t rounded-xl px-4 py-3 mb-4"><p className="text-ink2"><b className="font-medium text-ink">{free === 1 ? '1 open lead has nobody working on it.' : `${num(free)} open leads have nobody working on them.`}</b> {can('leads.assign') ? 'Give each one an owner so follow-ups can start.' : 'Ask a manager to give each one an owner.'}</p><Btn sm onClick={() => { setText(''); setSp({ view: 'table', owner: 'none', status: OPEN }) }}>Show unassigned</Btn></div>}
       {view === 'board' ? (board.isError ? <ErrorCard e={board.error} retry={() => board.refetch()} /> : !board.data ? <Skel n={3} h={150} /> : !board.data.leads.length ? empty :
         <DndContext sensors={sensors} onDragStart={(e) => setDrag(board.data!.leads.find((l) => l.id === e.active.id) || null)} onDragEnd={end} onDragCancel={() => setDrag(null)}>
           <div className="flex gap-3 scroll-x pb-3 -mx-4 px-4 md:-mx-7 md:px-7 snap-x md:snap-none scroll-px-4">{STAGES.map((s) => <Column key={s} state={f.state} s={s} c={board.data!.counts[s]} leads={byStage[s] || []} />)}</div>

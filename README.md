@@ -45,6 +45,54 @@ Each website has its own key in **Admin, Websites, Lead capture**, with ready-to
 
 Campaign tags (`utm_source`, `utm_campaign`, `gclid`, `fbclid`) are remembered while the visitor browses. Campaigns match a lead when the `utm_campaign` values are the same.
 
+- **Consent box**: add `data-consent="You may call or WhatsApp me about this trip"`. The answer and the wording are saved with the enquiry. Without it, the lead says consent was not recorded.
+- **Failed enquiries**: the CRM's own form tells the guest and keeps what they typed. For a form you already have, listen for `travdeals:error` on `window`; its `detail` has `message`, `fields` and `status`.
+- **Sites with a Content-Security-Policy**: allow the CRM's address in `script-src` and `connect-src`, and inline styles for the CRM's own form. No list of allowed websites is needed in the CRM.
+
+### Send enquiries from your own code
+
+`POST https://YOUR-CRM/api/capture/KEY` with JSON, or as a normal form post. The key alone decides which website a lead belongs to. Anyone can see the key in the page, and all it can do is add enquiries.
+
+Send a `phone` or an `email`. Everything else is optional.
+
+| Field | Also accepted | Notes |
+| --- | --- | --- |
+| `phone` | `mobile`, `contact`, `whatsapp` | 10-digit Indian number, or `+` and the country code |
+| `email` | `your-email` | |
+| `name` | `full_name`, `first_name` and `last_name` | |
+| `destination` | `place`, `package`, `tour` | |
+| `package` | `package_name`, `tour` | Kept in the message when `destination` is sent too |
+| `travel_date` | `check_in`, `start_date`, `arrival_date` | `2027-04-10`, or day first: `10/04/2027` |
+| `nights` | `duration` | `5`, `5N/6D`, `6 days` |
+| `adults`, `children` | `pax`, `travellers`, `kids` | Whole numbers |
+| `budget`, `currency` | | `85000`, `1.5 lakh`, `50k`, for the whole trip |
+| `service` | | `package`, `flights`, `hotels`, `cabs`, `activities` or `visa` |
+| `city`, `message` | `departure_city`, `comments`, `notes` | |
+| `itinerary` and any other field | | Lists and groups are fine. Kept as readable lines in the message |
+| `page_url`, `utm_source`, `utm_medium`, `utm_campaign`, `gclid`, `fbclid` | | Where the guest came from |
+| `contact_consent`, `consent_text` | `consent_to_contact` | `yes` or `no`, and the words the guest saw. Leave out if you did not ask |
+| `submission_id` | `Idempotency-Key` header, from a server only | Up to 200 characters. Make one per enquiry and send the same one again on a retry |
+
+A trip detail that is not clear, such as "mid April" or "10+", is kept in the message as written and listed in `warnings`. Fields that look like passwords, cards, passports or ID numbers are dropped, and so are files. Leave `website_url` and `_gotcha` empty: they catch bots.
+
+| Answer | Meaning |
+| --- | --- |
+| `200 {"ok":true,"repeat":false}` | Saved as a new lead |
+| `200 {"ok":true,"repeat":true}` | Added to the guest's open lead on this website from the last 90 days, with everything they sent |
+| `... "duplicate":true` | Already saved, so nothing was added |
+| `... "warnings":[{"field","message"}]` | Saved, with these details kept as text |
+| `200 {"ok":true}` without `repeat` | Not saved: a bot trap field was filled |
+| `303` | Form post with a `redirect` to the same website |
+| `400 {"error","fields"}` | Not saved. `fields` names what to fix, when it is one field |
+| `404`, `413`, `429` | Unknown key or website switched off, over 100,000 characters, over 120 enquiries in 10 minutes from one address |
+| `500` or `503` | Not saved. Try again with the same `submission_id` |
+
+A retry counts as the same enquiry when the id and the details both match. Without an id, the same details count once for 10 minutes.
+
+### Who gets each lead
+
+The people ticked in **Admin, Websites, Lead capture** take turns. If nobody is ticked, or nobody ticked is active with access to that website, the lead stays unassigned. Only people who may already see everyone's leads on that website see it, with a count in the menu and under **Leads**. Follow-ups start once it has an owner.
+
 ## Lead statuses
 
 The CRM works these out from what has happened, so nobody has to keep them up to date. The dashboard and the Leads filters use them.

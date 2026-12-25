@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { insert, insertAll, setClause, Where, type Q, type Row } from './db'
-import { audit, body, can, canBrand, fail, getBooking, getLead, log, need, needBrand, router, scope } from './ctx'
+import { audit, body, can, canBrand, fail, getBooking, getLead, log, need, needBrand, NO_OWNER, router, scope } from './ctx'
 import { leadFields, leadNew, taskSchema } from './schemas'
 import { STAGE_LABEL, type Me } from '../shared/types'
 import { phoneDigits, uid } from '../shared/format'
@@ -28,7 +28,7 @@ export const STATE = `CROSS JOIN LATERAL (SELECT CASE
 function filters(me: Me, q: Record<string, string | undefined>) {
   const w = scope(new Where(), me, 'l', 'leads.view_all')
   if (q.brand) w.and(`l.brand_id = ${w.p(q.brand)}`)
-  if (q.owner) w.and(q.owner === 'none' ? 'l.owner_id IS NULL' : `l.owner_id = ${w.p(q.owner === 'me' ? me.id : q.owner)}`)
+  if (q.owner) w.and(q.owner === 'none' ? NO_OWNER : `l.owner_id = ${w.p(q.owner === 'me' ? me.id : q.owner)}`)
   if (q.service) w.and(`l.service = ${w.p(q.service)}`)
   if (q.source) w.and(`l.source = ${w.p(q.source)}`)
   if (q.state) w.and(`st.state = ANY(${w.p(q.state.split(','))})`)
@@ -223,15 +223,16 @@ leads.post('/bulk', async (c) => {
 leads.get('/:id', async (c) => {
   const lead = await getLead(c, c.req.param('id')), db = c.get('db'), me = c.get('me')
   const dup = scope(new Where(), me, 'l', 'leads.view_all'); dup.and(`l.phone_norm = ${dup.p(lead.phone_norm)} AND l.phone_norm <> '' AND l.id <> ${dup.p(lead.id)}`)
-  const [a, t, i, b, o, st] = await Promise.all([
+  const [a, t, i, b, o, st, ok] = await Promise.all([
     db.query('SELECT * FROM activities WHERE lead_id = $1 ORDER BY created_at DESC, id LIMIT 200', [lead.id]),
     db.query('SELECT * FROM tasks WHERE lead_id = $1 ORDER BY done_at IS NOT NULL, due_at', [lead.id]),
     db.query('SELECT id, ref, brand_id, title, destination, status, theme, total, currency, fx, share_token, view_count, last_viewed_at, updated_at, created_at, doc->>\'nights\' AS nights FROM itineraries WHERE lead_id = $1 ORDER BY updated_at DESC', [lead.id]),
     db.query('SELECT id, ref, total, currency, fx, status FROM bookings WHERE lead_id = $1', [lead.id]),
     db.query(`SELECT l.id, l.ref, l.name, l.destination, l.status, l.brand_id, l.created_at FROM leads l ${dup.sql} ORDER BY l.created_at DESC LIMIT 10`, dup.params),
     db.query(`SELECT st.state, st.due FROM leads l ${STATE} WHERE l.id = $1`, [lead.id]),
+    db.query('SELECT consent AS given, consent_text AS text, created_at AS at FROM enquiries WHERE lead_id = $1 AND consent IS NOT NULL ORDER BY created_at DESC, id LIMIT 1', [lead.id]),
   ])
-  return c.json({ lead: { ...lead, ...st.rows[0] }, activities: a.rows, tasks: t.rows, itineraries: i.rows, bookings: b.rows, others: o.rows })
+  return c.json({ lead: { ...lead, ...st.rows[0] }, activities: a.rows, tasks: t.rows, itineraries: i.rows, bookings: b.rows, others: o.rows, consent: ok.rows[0] || null })
 })
 leads.patch('/:id', async (c) => {
   need(c, 'leads.edit')

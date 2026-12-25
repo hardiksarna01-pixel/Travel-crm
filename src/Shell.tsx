@@ -5,7 +5,7 @@ import { Bell, CalendarCheck, Check, ChevronDown, LayoutDashboard, LogOut, Map, 
 import type { Itinerary, Lead } from '../shared/types'
 import { STAGE_LABEL } from '../shared/types'
 import { api, qs } from './lib/api'
-import { ago, EVENT, oops, toast, useApp, useDebounced, usePulse, type Pulse } from './lib/app'
+import { ago, EVENT, oops, toast, useApp, useDebounced, usePulse, useUnassigned, type Pulse } from './lib/app'
 import { Avatar, Btn, In, Modal, StageChip, Tag } from './ui/kit'
 import { LeadForm } from './ui/LeadForm'
 
@@ -55,7 +55,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const links = [['/', 'Today', LayoutDashboard], ['/leads', 'Leads', Users], ['/followups', 'Follow-ups', CalendarCheck], ['/itineraries', 'Itineraries', Map], ['/bookings', 'Bookings', TicketCheck], ...(can('vendors.view') ? [['/vendors', 'Vendors', Handshake]] : []), ['/invoices', 'Invoices', ReceiptIndianRupee], ['/feedback', 'Feedback', Star], ...(can('reports.view') ? [['/campaigns', 'Campaigns', Megaphone]] : []), ...(adm ? [['/admin', 'Admin', Settings]] : [])] as [string, string, typeof Map][]
   const out = async () => { try { await api.post('/logout') } finally { qc.clear(); location.href = '/' } }
   const cur = brand(brandId), active = brands.filter((b) => b.active)
-  const badge = (to: string) => to === '/followups' && pulse?.overdue ? <span className="ml-auto min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-chili text-white text-[12px] font-head font-bold" title="Overdue">{pulse.overdue}</span> : null
+  const free = useUnassigned()
+  const badge = (to: string) => to === '/leads' && free ? <span className="ml-auto min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-gold-t text-gold2 text-[12px] font-head font-bold" title="Unassigned leads">{free}</span> : to === '/followups' && pulse?.overdue ? <span className="ml-auto min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-chili text-white text-[12px] font-head font-bold" title="Overdue">{pulse.overdue}</span> : null
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[216px_minmax(0,1fr)]">
       <aside className="hidden md:flex flex-col sticky top-0 h-dvh bg-sand border-r border-line px-3 py-4">

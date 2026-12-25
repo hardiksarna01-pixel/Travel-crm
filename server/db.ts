@@ -83,6 +83,13 @@ const MIGRATIONS: string[] = [
   CREATE INDEX audit_time ON audit(created_at DESC);
   CREATE TABLE throttle (key text PRIMARY KEY, n int NOT NULL, reset_at timestamptz NOT NULL);
   `,
+  // Every website enquiry as it was sent, including the ones that join a lead already open. Also what makes a retry safe.
+  `
+  CREATE TABLE enquiries (id text PRIMARY KEY, brand_id text NOT NULL, lead_id text NOT NULL REFERENCES leads(id) ON DELETE CASCADE, submission_id text, hash text NOT NULL, repeat boolean NOT NULL DEFAULT false,
+    consent boolean, consent_text text NOT NULL DEFAULT '', given jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+  CREATE UNIQUE INDEX enquiries_once ON enquiries(brand_id, submission_id, hash) WHERE submission_id IS NOT NULL;
+  CREATE INDEX enquiries_hash ON enquiries(brand_id, hash, created_at); CREATE INDEX enquiries_lead ON enquiries(lead_id, created_at DESC);
+  `,
 ]
 
 export async function migrate(db: Db) {

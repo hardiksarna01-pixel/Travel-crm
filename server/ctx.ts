@@ -50,7 +50,11 @@ export const log = (q: Q, lead_id: string, user_id: string | null, type: string,
 export const audit = (c: C, action: string, detail = '', q: Q = c.get('db')) => insert(q, 'audit', { id: uid(), user_id: c.get('me').id, user_name: c.get('me').name, action, detail })
 export const brandOut = (r: Row, admin = false): Brand => ({ ...r.data, id: r.id, slug: r.slug, name: r.name, domain: r.domain, active: r.active, created_at: r.created_at, capture_key: admin ? r.capture_key : '' })
 
-/** Picks the eligible teammate who has waited longest for a lead from this website. */
+/** True for a lead that nobody can work on: no owner, or an owner who has left or lost this website. Never widens who may see it; always use it together with scope(). */
+export const NO_OWNER = `(l.owner_id IS NULL OR NOT EXISTS (SELECT 1 FROM users ou WHERE ou.id = l.owner_id AND ou.active AND (ou.all_brands OR l.brand_id = ANY(ou.brand_ids))))`
+
+/** Picks the person who has waited longest for a lead from this website, only from those ticked for it in Admin, Websites.
+ *  Null when nobody is ticked, or nobody ticked is active with access. The lead then stays unassigned, for people who may see everyone's leads. */
 export async function nextOwner(q: Q, brand: Row): Promise<string | null> {
   if (brand.data.assign_mode !== 'round_robin' || !brand.data.assign_user_ids?.length) return null
   const { rows } = await q.query(

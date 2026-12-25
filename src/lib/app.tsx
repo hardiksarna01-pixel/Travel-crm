@@ -47,10 +47,13 @@ export function Toasts() {
 }
 
 /* ---------- live updates ---------- */
-export interface Pulse { now: string; overdue: number; events: { id: string; type: string; body: string; created_at: string; lead_id: string; name: string; destination: string; brand_id: string }[] }
+export interface Pulse { now: string; overdue: number; /** Open leads nobody can work on, by website. Empty for people who only see their own leads. */ unassigned?: { brand_id: string; n: number }[]; events: { id: string; type: string; body: string; created_at: string; lead_id: string; name: string; destination: string; brand_id: string }[] }
+const SINCE = new Date(Date.now() - 48 * 3600e3).toISOString(), PULSE = { queryKey: ['pulse'], queryFn: () => api.get<Pulse>(`/pulse?since=${SINCE}`) }
+/** Open leads nobody can work on, on the website picked in the menu. Reads what the menu already loaded. */
+export function useUnassigned() { const { brandId } = useApp(), q = useQuery({ ...PULSE, enabled: false }); return (q.data?.unassigned || []).reduce((s, x) => s + (!brandId || x.brand_id === brandId ? x.n : 0), 0) }
 export function usePulse() {
-  const since = useRef(new Date(Date.now() - 48 * 3600e3).toISOString()), seen = useRef<Set<string> | null>(null), qc = useQueryClient()
-  const q = useQuery({ queryKey: ['pulse'], queryFn: () => api.get<Pulse>(`/pulse?since=${since.current}`), refetchInterval: 30000 })
+  const seen = useRef<Set<string> | null>(null), qc = useQueryClient()
+  const q = useQuery({ ...PULSE, refetchInterval: 30000 })
   useEffect(() => {
     if (!q.data) return
     const fresh = seen.current ? q.data.events.filter((e) => !seen.current!.has(e.id)) : []

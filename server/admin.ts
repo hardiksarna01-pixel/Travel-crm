@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { insert, setClause, Where, type Row } from './db'
-import { audit, body, brandOut, can, canBrand, fail, need, router, scope } from './ctx'
+import { audit, body, brandOut, can, canBrand, fail, need, NO_OWNER, router, scope } from './ctx'
 import { brandSchema, campaignSchema, paySchema, roleSchema, settingsSchema, userSchema } from './schemas'
 import { hashPassword, tempPassword, token } from './auth'
 import { brandData, clearSample, loadSample, nameFromDomain, PALETTE, slugify } from './seed'
@@ -153,7 +153,7 @@ dashboard.get('/', async (c) => {
     run((w) => `SELECT count(*)::int AS leads, count(*) FILTER (WHERE l.status = 'won')::int AS won FROM leads l ${range(w, 'l.created_at', pFrom, pTo)}`),
     run((w) => { w.and(`b.status <> 'cancelled'`); return `SELECT count(*)::int AS n, round(COALESCE(sum(b.total * b.fx),0)) AS value, round(COALESCE(sum(b.total * b.fx - b.cost) FILTER (WHERE b.cost > 0),0)) AS margin FROM bookings b ${range(w, 'b.created_at')}` }, 'b'),
     run((w) => { w.and(`b.status <> 'cancelled'`); return `SELECT count(*)::int AS n, round(COALESCE(sum(b.total * b.fx),0)) AS value FROM bookings b ${range(w, 'b.created_at', pFrom, pTo)}` }, 'b'),
-    run((w) => { w.and(`l.status NOT IN ('won','lost')`); return `SELECT count(*)::int AS n, COALESCE(sum(l.value),0) AS value, count(*) FILTER (WHERE l.status = 'new')::int AS fresh, count(*) FILTER (WHERE l.owner_id IS NULL)::int AS unassigned FROM leads l ${w.sql}` }),
+    run((w) => { w.and(`l.status NOT IN ('won','lost')`); return `SELECT count(*)::int AS n, COALESCE(sum(l.value),0) AS value, count(*) FILTER (WHERE l.status = 'new')::int AS fresh, count(*) FILTER (WHERE ${NO_OWNER})::int AS unassigned FROM leads l ${w.sql}` }),
     run((w) => `SELECT to_char(${D('l.created_at')}, 'YYYY-MM-DD') AS d, count(*)::int AS n FROM leads l ${range(w, 'l.created_at')} GROUP BY 1 ORDER BY 1`),
     run((w) => { w.and(`b.status <> 'cancelled'`); return `SELECT to_char(${D('b.created_at')}, 'YYYY-MM-DD') AS d, count(*)::int AS n FROM bookings b ${range(w, 'b.created_at')} GROUP BY 1 ORDER BY 1` }, 'b'),
     run((w) => `SELECT l.brand_id AS k, count(*)::int AS leads, count(*) FILTER (WHERE l.status = 'won')::int AS won, COALESCE(sum(l.value) FILTER (WHERE l.status = 'won'),0) AS value FROM leads l ${range(w, 'l.created_at')} GROUP BY 1 ORDER BY 2 DESC`),
