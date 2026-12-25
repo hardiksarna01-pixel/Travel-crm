@@ -6,7 +6,7 @@ import type { Db, Q, Row } from './db'
 import { insert, Where } from './db'
 import { uid } from '../shared/format'
 
-export type Env = { Bindings: { site?: string }; Variables: { db: Db; me: Me } }
+export type Env = { Bindings: { site?: string }; Variables: { db: Db; me: Me; receipts: boolean } }
 export type C = Context<Env>
 export const router = () => new Hono<Env>()
 
@@ -50,11 +50,11 @@ export const log = (q: Q, lead_id: string, user_id: string | null, type: string,
 export const audit = (c: C, action: string, detail = '', q: Q = c.get('db')) => insert(q, 'audit', { id: uid(), user_id: c.get('me').id, user_name: c.get('me').name, action, detail })
 export const brandOut = (r: Row, admin = false): Brand => ({ ...r.data, id: r.id, slug: r.slug, name: r.name, domain: r.domain, active: r.active, created_at: r.created_at, capture_key: admin ? r.capture_key : '' })
 
-/** Picks the eligible teammate who has waited longest for a lead from this website. */
-export async function nextOwner(q: Q, brand: Row): Promise<string | null> {
+/** Picks the eligible teammate who has waited longest for a lead from this website. A lead that was delivered late counts from when it arrived. */
+export async function nextOwner(q: Q, brand: Row, receipts = false): Promise<string | null> {
   if (brand.data.assign_mode !== 'round_robin' || !brand.data.assign_user_ids?.length) return null
   const { rows } = await q.query(
-    `SELECT u.id FROM users u LEFT JOIN (SELECT owner_id, max(created_at) AS t FROM leads WHERE brand_id = $1 GROUP BY owner_id) x ON x.owner_id = u.id
+    `SELECT u.id FROM users u LEFT JOIN (SELECT l.owner_id, max(${receipts ? 'GREATEST(l.created_at, r.recorded_at)' : 'l.created_at'}) AS t FROM leads l ${receipts ? 'LEFT JOIN capture_receipts r ON r.lead_id = l.id AND NOT r.repeat' : ''} WHERE l.brand_id = $1 GROUP BY l.owner_id) x ON x.owner_id = u.id
      WHERE u.id = ANY($2) AND u.active AND (u.all_brands OR $1 = ANY(u.brand_ids)) ORDER BY x.t NULLS FIRST, u.name LIMIT 1`, [brand.id, brand.data.assign_user_ids])
   return rows[0]?.id || null
 }

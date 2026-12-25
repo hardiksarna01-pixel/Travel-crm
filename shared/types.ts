@@ -144,6 +144,8 @@ export interface Campaign {
   id: ID; brand_id: ID; name: string; utm_campaign: string; platform: string; spend: number
   start_date: string | null; end_date: string | null; active: boolean
   leads?: number; quoted?: number; won?: number; revenue?: number
+  /** From websites on the signed connection: people who asked again, and leads that arrived late. */
+  again?: number; late?: number
 }
 
 export interface Settings {

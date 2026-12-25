@@ -4,8 +4,9 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { insert, migrate, Where, type Db, type Row } from './db'
 import { allow, checkPassword, hashPassword, sha, token } from './auth'
-import { body, brandOut, can, fail, log, need, nextOwner, scope, type C, type Env } from './ctx'
-import { startPlan, stopPlans } from './follow'
+import { body, brandOut, can, fail, need, scope, type C, type Env } from './ctx'
+import { askedAgain, isSigned, lockBrand, MAX_BODY, newLead, openByPhone, saveSigned, signed, tokenMatches, tokenProblem, whatIsWrong } from './capture'
+import { addReceipts, receiptsOn } from './receipts'
 import { follow, leads, tasks } from './leads'
 import { serviceFrom } from '../shared/kinds'
 import { bookings, itineraries, media, publicTrip } from './trips'
@@ -21,6 +22,7 @@ import { currencyForPhone, currencyIn } from '../shared/currency'
 import { phoneDigits, todayIST, uid } from '../shared/format'
 
 const DAYS = 30
+const parse = (t: string): Row | null => { try { return JSON.parse(t) } catch { return null } }
 const secure = (c: C) => { const u = new URL(c.req.url); return u.protocol === 'https:' || c.req.header('x-forwarded-proto') === 'https' }
 const ip = (c: C) => c.req.header('x-nf-client-connection-ip') || c.req.header('x-forwarded-for')?.split(',')[0].trim() || 'local'
 
@@ -47,8 +49,9 @@ function slow(work: () => Promise<unknown>, sorry: string) {
 }
 
 export function createApp(connect: () => Promise<Db>) {
-  let ready: Promise<Db> | null = null
-  const boot = () => (ready ??= connect().then(async (db) => { await migrate(db); return db }).catch((e) => { ready = null; throw e }))
+  let ready: Promise<Db> | null = null, receipts = false
+  // If the receipts table cannot be made, only the signed connection stays off. The CRM itself carries on.
+  const boot = () => (ready ??= connect().then(async (db) => { await migrate(db); if (receiptsOn()) receipts = await addReceipts(db).then(() => true, (e) => { console.error('Receipts table:', e?.code || e?.name); return false }); return db }).catch((e) => { ready = null; throw e }))
   const app = new Hono<Env>().basePath('/api')
 
   app.onError((e, c) => {
@@ -58,7 +61,7 @@ export function createApp(connect: () => Promise<Db>) {
     return c.json({ error: noDb ? 'The database is not connected yet. Follow the database step in the README, then redeploy.' : 'Something went wrong on our side. Please try again.' }, 500)
   })
   app.notFound((c) => c.json({ error: 'Not found' }, 404))
-  app.use('*', async (c, next) => { c.set('db', await boot()); await next(); if (!c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store') })
+  app.use('*', async (c, next) => { c.set('db', await boot()); c.set('receipts', receipts); await next(); if (!c.res.headers.has('cache-control')) c.res.headers.set('cache-control', 'no-store') })
 
   /* ---------- public ---------- */
   app.get('/media/:id', async (c) => {
@@ -76,24 +79,22 @@ export function createApp(connect: () => Promise<Db>) {
   app.post('/capture/:key', async (c) => {
     const db = c.get('db'), brand = (await db.query('SELECT * FROM brands WHERE capture_key = $1 AND active', [c.req.param('key')])).rows[0]
     if (!brand) return c.json({ error: 'Unknown form key.' }, 404, cors)
-    if (!(await allow(db, `cap:${brand.id}:${ip(c)}`, 120, 10))) return c.json({ error: 'Too many enquiries. Please try again in a few minutes.' }, 429, cors)
-    const type = c.req.header('content-type') || '', isForm = type.includes('form')
-    const raw: Row = isForm ? await c.req.parseBody() : ((await c.req.json().catch(() => ({}))) as Row) || {}
+    if (!(await allow(db, `cap:${brand.id}:${ip(c)}`, 120, 10))) return c.json({ error: 'Too many enquiries. Please try again in a few minutes.' }, 429, { ...cors, 'retry-after': '600' })
+    const type = c.req.header('content-type') || '', isForm = type.includes('form'), auth = c.req.header('authorization')
+    const text = isForm ? '' : await c.req.text().catch(() => ''), raw: Row = isForm ? await c.req.parseBody() : parse(text) || {}
+    if (isSigned(raw, brand.slug, auth)) return signedCapture(c, brand, raw, isForm ? null : text)
     if (raw.website_url || raw._gotcha) return c.json({ ok: true }, 200, cors) // honeypot filled by a bot
     const f = normaliseLead(raw)
     if (!f.phone && !f.email) return c.json({ error: 'Send a phone number or an email.' }, 400, cors)
     const norm = phoneDigits(f.phone)
     const result = await db.tx(async (q) => {
-      const old = norm ? (await q.query(`SELECT * FROM leads WHERE brand_id = $1 AND phone_norm = $2 AND status NOT IN ('won','lost') AND created_at > now() - interval '90 days' ORDER BY created_at DESC LIMIT 1`, [brand.id, norm])).rows[0] : null
-      if (old) {
-        await log(q, old.id, null, 'reenquiry', ['Enquired again', f.destination && `Destination: ${f.destination}`, f.message].filter(Boolean).join('\n'))
-        await q.query(`UPDATE leads SET last_activity_at = now(), updated_at = now(), priority = 'hot' WHERE id = $1`, [old.id])
-        if (old.owner_id) { await stopPlans(q, old.id); await insert(q, 'tasks', { id: uid(), lead_id: old.id, owner_id: old.owner_id, title: 'Enquired again: call now', type: 'call', due_at: new Date() }) }
-        return { id: old.id, repeat: true }
-      }
-      const owner = await nextOwner(q, brand), l = await insert(q, 'leads', { id: uid(), brand_id: brand.id, ...f, phone_norm: norm, owner_id: owner })
-      await startPlan(q, 'lead', l as never); await log(q, l.id, null, 'created', `Enquiry from ${brand.name}${f.utm_campaign ? `, campaign ${f.utm_campaign}` : ''}`); return { id: l.id, repeat: false }
+      const b = await lockBrand(q, brand.id, brand.capture_key); if (!b) return null
+      const old = await openByPhone(q, b.id, norm)
+      if (old) await askedAgain(q, old, ['Enquired again', f.destination && `Destination: ${f.destination}`, f.message].filter(Boolean).join('\n'))
+      else await newLead(q, b, { ...f, phone_norm: norm }, `Enquiry from ${b.name}${f.utm_campaign ? `, campaign ${f.utm_campaign}` : ''}`, c.get('receipts'))
+      return { repeat: !!old }
     })
+    if (!result) return c.json({ error: 'Unknown form key.' }, 404, cors)
     const back = isForm && typeof raw.redirect === 'string' && /^https?:\/\//.test(raw.redirect) ? raw.redirect : ''
     // Only redirect to the website that owns the form.
     if (back) { const host = new URL(back).hostname.replace(/^www\./, ''); if (host === brand.domain.replace(/^www\./, '')) return c.redirect(back, 303) }
@@ -183,6 +184,27 @@ export function createApp(connect: () => Promise<Db>) {
     try { return c.json(await parseLead(d.text, todayIST())) } catch (e) { console.error(e); return fail(502, 'Could not read that message. Please fill in the details by hand.') }
   })
   return app
+}
+
+/** Version 1 of the capture endpoint, for a website's own server. See docs/website-capture.md. Nothing about the guest is logged or sent back. */
+async function signedCapture(c: C, brand: Row, raw: Row, text: string | null) {
+  const no = (status: 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 500 | 503, error: string) => c.json({ ok: false, error }, status), db = c.get('db')
+  if (!receiptsOn()) return no(403, 'The signed connection is switched off.')
+  if (!c.get('receipts')) return no(503, 'The signed connection is not ready. Try again later.')
+  if (tokenProblem(brand, (await db.query('SELECT id, slug, capture_key FROM brands')).rows)) return no(403, 'The signed connection is not set up for this website.')
+  if (!tokenMatches(brand.slug, c.req.header('authorization'))) return no(401, 'The token is missing or wrong.')
+  if (text === null || !(c.req.header('content-type') || '').includes('application/json')) return no(415, 'Send JSON.')
+  if (Buffer.byteLength(text) > MAX_BODY) return no(413, 'The request is too large.')
+  if (raw.website_url || raw._gotcha) return no(422, 'Not accepted.')
+  const r = signed.safeParse(raw); if (!r.success) return no(400, whatIsWrong(r.error))
+  const d = r.data, { name, phone, email, city, destination, service, message, travel_date, nights, adults, children, budget, currency, utm_source, utm_medium, utm_campaign, gclid, fbclid, page_url } = d
+  const fields = normaliseLead({ name, phone, email, city, destination, message, travel_date, nights, adults, children, budget, currency, utm_source, utm_medium, utm_campaign, gclid, fbclid, page_url }); if (service) fields.service = service
+  try {
+    const out = await db.tx(async (q) => { const b = await lockBrand(q, brand.id, brand.capture_key); return b ? saveSigned(q, b, d, fields) : null })
+    if (!out) return no(404, 'Unknown form key.')
+    if (out === 'conflict') return no(409, 'This submission key was already used for a different enquiry.')
+    return c.json({ ok: true, submission_key: d.submission_key, repeat: out.repeat, replayed: out.replayed })
+  } catch (e: any) { console.error('Signed capture failed:', d.submission_key, e?.code || e?.name); return no(500, 'Not saved. Try again.') } // a database error can quote the row, so only its code is logged
 }
 
 /** Accepts our form, Google Ads lead forms, and the field names that Zapier, Pabbly, WordPress and Meta exports commonly send. */

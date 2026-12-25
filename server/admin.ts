@@ -3,6 +3,8 @@ import { insert, setClause, Where, type Row } from './db'
 import { audit, body, brandOut, can, canBrand, fail, need, router, scope } from './ctx'
 import { brandSchema, campaignSchema, paySchema, roleSchema, settingsSchema, userSchema } from './schemas'
 import { hashPassword, tempPassword, token } from './auth'
+import { tokenName, tokenProblem } from './capture'
+import { receiptsOn } from './receipts'
 import { brandData, clearSample, loadSample, nameFromDomain, PALETTE, slugify } from './seed'
 import { DEFAULT_ROLES } from '../shared/types'
 import { addDays, todayIST, uid } from '../shared/format'
@@ -94,6 +96,11 @@ admin.patch('/brands/:id', async (c) => {
   await audit(c, 'Updated website', name); return c.json(brandOut(r, true))
 })
 admin.post('/brands/:id/key', async (c) => { need(c, 'admin.brands'); const k = token(12); const r = (await c.get('db').query('UPDATE brands SET capture_key = $1 WHERE id = $2 RETURNING name', [k, c.req.param('id')])).rows[0]; await audit(c, 'Replaced lead capture key', r?.name); return c.json({ capture_key: k }) })
+/** Checks the set-up of the signed connection without sending anything. Says what is wrong, never a key or token. */
+admin.get('/capture-check', async (c) => {
+  need(c, 'admin.brands'); const { rows } = await c.get('db').query('SELECT id, slug, capture_key, active FROM brands ORDER BY created_at, slug')
+  return c.json({ on: receiptsOn(), ready: c.get('receipts'), sites: rows.map((b) => ({ id: b.id, variable: tokenName(b.slug), problem: b.active ? tokenProblem(b, rows) : 'inactive' })) })
+})
 admin.delete('/brands/:id', async (c) => {
   need(c, 'admin.brands'); const db = c.get('db'), id = c.req.param('id')
   if ((await db.query('SELECT 1 FROM leads WHERE brand_id = $1 UNION ALL SELECT 1 FROM itineraries WHERE brand_id = $1 UNION ALL SELECT 1 FROM bookings WHERE brand_id = $1 UNION ALL SELECT 1 FROM invoices WHERE brand_id = $1 UNION ALL SELECT 1 FROM feedback WHERE brand_id = $1 LIMIT 1', [id])).rows[0]) fail(400, 'This website has leads or itineraries. Turn it off instead of deleting it.')
@@ -125,7 +132,9 @@ export const campaigns = router()
 campaigns.get('/', async (c) => {
   need(c, 'reports.view'); const me = c.get('me'), w = new Where(); if (!me.all_brands) w.and(`c.brand_id = ANY(${w.p(me.brand_ids)})`)
   const inRange = `lower(l.utm_campaign) = lower(c.utm_campaign) AND l.brand_id = c.brand_id AND (c.start_date IS NULL OR (l.created_at AT TIME ZONE 'Asia/Kolkata')::date >= c.start_date::date) AND (c.end_date IS NULL OR (l.created_at AT TIME ZONE 'Asia/Kolkata')::date <= c.end_date::date)`
-  const { rows } = await c.get('db').query(`SELECT c.*, x.leads, x.quoted, x.won, x.revenue FROM campaigns c LEFT JOIN LATERAL (SELECT count(*)::int AS leads, count(*) FILTER (WHERE l.status IN ('quoted','negotiation','won'))::int AS quoted, count(*) FILTER (WHERE l.status = 'won')::int AS won, COALESCE(sum(l.value) FILTER (WHERE l.status = 'won'),0) AS revenue FROM leads l WHERE ${inRange}) x ON true ${w.sql} ORDER BY c.active DESC, c.created_at DESC`, w.params)
+  // Repeats and late arrivals are shown beside the lead count and never added to it.
+  const late = c.get('receipts') ? `LEFT JOIN LATERAL (SELECT count(*) FILTER (WHERE r.repeat)::int AS again, count(*) FILTER (WHERE NOT r.repeat AND r.recorded_at > r.occurred_at + interval '10 minutes')::int AS late FROM capture_receipts r WHERE r.lead_id IS NOT NULL AND r.brand_id = c.brand_id AND lower(r.utm_campaign) = lower(c.utm_campaign) AND (c.start_date IS NULL OR (r.occurred_at AT TIME ZONE 'Asia/Kolkata')::date >= c.start_date::date) AND (c.end_date IS NULL OR (r.occurred_at AT TIME ZONE 'Asia/Kolkata')::date <= c.end_date::date)) r ON true` : ''
+  const { rows } = await c.get('db').query(`SELECT c.*, x.leads, x.quoted, x.won, x.revenue${late ? ', r.again, r.late' : ''} FROM campaigns c LEFT JOIN LATERAL (SELECT count(*)::int AS leads, count(*) FILTER (WHERE l.status IN ('quoted','negotiation','won'))::int AS quoted, count(*) FILTER (WHERE l.status = 'won')::int AS won, COALESCE(sum(l.value) FILTER (WHERE l.status = 'won'),0) AS revenue FROM leads l WHERE ${inRange}) x ON true ${late} ${w.sql} ORDER BY c.active DESC, c.created_at DESC`, w.params)
   const u = scope(new Where(), me, 'l', 'leads.view_all'); u.and(`l.utm_campaign <> '' AND NOT EXISTS (SELECT 1 FROM campaigns c WHERE c.brand_id = l.brand_id AND lower(c.utm_campaign) = lower(l.utm_campaign))`)
   return c.json({ campaigns: rows, untracked: (await c.get('db').query(`SELECT l.brand_id, l.utm_campaign, max(l.source) AS source, count(*)::int AS leads FROM leads l ${u.sql} GROUP BY 1,2 ORDER BY 4 DESC LIMIT 12`, u.params)).rows })
 })

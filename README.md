@@ -21,6 +21,7 @@ Links sent to customers always use the site's main address, even if you open the
 | `AI_MODEL` | No | Overrides the AI model |
 | `SMTP_URL` | No | Sends email from the CRM, for example `smtps://name%40domain.in:PASSWORD@smtp.zoho.in:465` |
 | `MAIL_FROM` | Only if the SMTP user name is not an email address | The address emails are sent from |
+| `CAPTURE_RECEIPTS`, `CAPTURE_TOKEN_DUBAIHOLIDAYS` | No | Turns on the signed connection from a website's own server, with one token per website. See `docs/website-capture.md` |
 | `SMTP_URL_DUBAIHOLIDAYS`, `MAIL_FROM_DUBAIHOLIDAYS` | No | A different mailbox for one website. The ending is the website's address without `www` and `.in` or `.com`, in capitals, with `_` for a hyphen or dot |
 
 Put `%40` for `@` in the user name, and encode special characters in the password the same way. Without `SMTP_URL`, staff copy the finished email into Gmail or Outlook.
@@ -42,6 +43,7 @@ Each website has its own key in **Admin, Websites, Lead capture**, with ready-to
 - **Page that sells one service**: add `data-service="flights"` (or `hotels`, `cabs`, `activities`, `visa`) to pre-select it.
 - **Google Ads lead forms**: paste the webhook address and key into the lead form's webhook settings.
 - **Meta lead ads, IndiaMART, WordPress and others**: send a POST to the same address from Zapier, Make or Pabbly. JSON and normal form posts both work.
+- **A website that saves its own enquiries**: its server can send each one with a token and a submission key, and resend safely. It is off by default. See `docs/website-capture.md`.
 
 Campaign tags (`utm_source`, `utm_campaign`, `gclid`, `fbclid`) are remembered while the visitor browses. Campaigns match a lead when the `utm_campaign` values are the same.
 
