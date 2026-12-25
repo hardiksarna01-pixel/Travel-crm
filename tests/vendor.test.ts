@@ -37,12 +37,12 @@ Minimum 15 pax
 Regards
 Rahul Sethi
 Sunrise Holidays
-+91 98111 22333
++91 11002 22333
 rahul@sunrise.example`
 
 describe('reading vendor messages', () => {
   it('reads a fixed departure blast in full', () => {
-    const [b] = readText(BALI, 'Pasted text', T); expect(b.offers.length).toBe(1); expect(b.sender).toEqual({ name: 'Sunrise Holidays', phone: '+91 98111 22333', email: 'rahul@sunrise.example' })
+    const [b] = readText(BALI, 'Pasted text', T); expect(b.offers.length).toBe(1); expect(b.sender).toEqual({ name: 'Sunrise Holidays', phone: '+91 11002 22333', email: 'rahul@sunrise.example' })
     const o = b.offers[0]
     expect(o).toMatchObject({ kind: 'package', tour: 'group', destination: 'Bali', nights: 6, price: 54999, currency: 'INR', unit: 'person', from: 'Delhi', min: 15 }); expect(o.title).toBe('Bali Fixed Departure')
     expect(o.departures.map((d) => d.date)).toEqual(['2027-01-12', '2027-01-19', '2027-01-26', '2027-02-09', '2027-02-16', '2027-02-23'])
@@ -61,8 +61,8 @@ describe('reading vendor messages', () => {
     expect(b.offers[1].hotels[0]).toMatchObject({ city: 'Munnar', name: 'Tea Valley Resort', stars: 4 })
   })
   it('reads an exported WhatsApp chat, one vendor for each sender', () => {
-    const chat = `12/12/26, 10:22 am - Messages and calls are end-to-end encrypted.\n12/12/26, 10:23 am - Amit Himalayan DMC: Manali Volvo package\n3N/4D\nRs 7,999 per person\nDaily departures ex Delhi\n12/12/26, 11:02 am - +91 98200 11111: Good morning\n13/12/26, 9:15 am - +91 98200 11111: Vietnam 5N/6D land only\nUSD 285 per person twin sharing\nValid till 30/04/2027`
-    const b = readText(chat, 'chat', T); expect(b.map((x) => [x.sender.name, x.sender.phone])).toEqual([['Amit Himalayan DMC', ''], ['', '+91 98200 11111']])
+    const chat = `12/12/26, 10:22 am - Messages and calls are end-to-end encrypted.\n12/12/26, 10:23 am - Amit Himalayan DMC: Manali Volvo package\n3N/4D\nRs 7,999 per person\nDaily departures ex Delhi\n12/12/26, 11:02 am - +91 11003 11111: Good morning\n13/12/26, 9:15 am - +91 11003 11111: Vietnam 5N/6D land only\nUSD 285 per person twin sharing\nValid till 30/04/2027`
+    const b = readText(chat, 'chat', T); expect(b.map((x) => [x.sender.name, x.sender.phone])).toEqual([['Amit Himalayan DMC', ''], ['', '+91 11003 11111']])
     expect(b[0].offers[0]).toMatchObject({ destination: 'Himachal', nights: 3, price: 7999 }); expect(b[1].offers[0]).toMatchObject({ destination: 'Vietnam', price: 285, currency: 'USD', valid_to: '2027-04-30' })
   })
   it('reads single service rates', () => {
@@ -77,7 +77,7 @@ describe('reading vendor messages', () => {
   it('keeps the parts right', () => {
     for (const [s, n] of [['06 Nights / 07 Days', 6], ['5N/6D', 5], ['7 days 6 nights', 6], ['3 Nights 4 Days', 3], ['4N Kuta', null], ['24 hours', null]] as const) expect(duration(s), s).toBe(n)
     for (const [s, a, c] of [['Rs. 54,999/-', 54999, 'INR'], ['@ 1.25 lakh', 125000, 'INR'], ['USD 285 pp', 285, 'USD'], ['31000/- net', 31000, 'INR'], ['Starting 45k per person', 45000, 'INR'], ['AED 1,250', 1250, 'AED']] as const) expect(priceIn(s), s).toMatchObject({ amount: a, currency: c })
-    for (const s of ['January 2027', '4N Kuta + 2N Ubud', '20 kg baggage', 'Call 98111 22333']) expect(priceIn(s), s).toBeNull()
+    for (const s of ['January 2027', '4N Kuta + 2N Ubud', '20 kg baggage', 'Call 11002 22333']) expect(priceIn(s), s).toBeNull()
     expect(datesIn('12, 19 & 26 Jan 2027', T)).toEqual(['2027-01-12', '2027-01-19', '2027-01-26']); expect(datesIn('28 Dec, 4 Jan, 11th Jan', T)).toEqual(['2026-12-28', '2027-01-04', '2027-01-11']); expect(datesIn('Mar: 5, 12 Apr: 2, 9', T)).toEqual(['2027-03-05', '2027-03-12', '2027-04-02', '2027-04-09'])
   })
   it('knows places, not departure cities', () => { expect(areaOf('Ex Mumbai, Goa 3N')?.area).toBe('Goa'); expect(sameArea('Munnar and Alleppey', 'Kerala')).toBe(true); expect(sameArea('Bali', 'Dubai')).toBe(false); expect(areaOf('a female tour leader')).toBeUndefined() })
@@ -113,8 +113,8 @@ describe('who sent it and what the rate is for', () => {
     expect(b[0].sender.name).toBe('Rakesh Bali DMC')
   })
   it('finds a phone number at the top of a flyer', () => {
-    const t = ['Skyline Destinations LLP', 'Mob: 98200 11223   Email: ops@skyline.example', 'Thailand fixed departure', '5 Nights / 6 Days', 'Rs 46,900 per person', ...Array(12).fill('Breakfast at the hotel')].join('\n')
-    expect(readText(t, 'x', '2026-12-20')[0].sender).toMatchObject({ name: 'Skyline Destinations LLP', phone: '98200 11223' })
+    const t = ['Skyline Destinations LLP', 'Mob: 11003 11223   Email: ops@skyline.example', 'Thailand fixed departure', '5 Nights / 6 Days', 'Rs 46,900 per person', ...Array(12).fill('Breakfast at the hotel')].join('\n')
+    expect(readText(t, 'x', '2026-12-20')[0].sender).toMatchObject({ name: 'Skyline Destinations LLP', phone: '11003 11223' })
   })
   it('reads a jeep price as one vehicle', () => { expect(readOffer('Corbett jeep safari, up to 6 guests\nRs 6,800 per jeep').unit).toBe('vehicle') })
   it('keeps two room types of one hotel apart', () => {

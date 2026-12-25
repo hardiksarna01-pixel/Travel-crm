@@ -21,7 +21,7 @@ describe('writing and reading amounts', () => {
     expect(paise(1234.5, 'EUR')).toBe('1,234.50'); expect(roundTo(10.126, 'USD')).toBe(10.13); expect(roundTo(10.4, 'JPY')).toBe(10); expect(roundTo(1.0005, 'KWD')).toBe(1.001)
   })
   it('puts amounts in words', () => { expect(amountInWords(1250.5, 'USD')).toBe('US dollar: one thousand two hundred and fifty and 50/100 only'); expect(amountInWords(150000)).toBe('One lakh fifty thousand rupees only') })
-  it('knows a currency from a phone number', () => { for (const [p, c] of [['+44 7700 900123', 'GBP'], ['+1 415 555 0100', 'USD'], ['+971 50 123 4567', 'AED'], ['0044 7700 900123', 'GBP'], ['98765 43210', 'INR'], ['+91 98765 43210', 'INR'], ['09876543210', 'INR'], ['', 'INR']]) expect(currencyForPhone(p), p).toBe(c) })
+  it('knows a currency from a phone number', () => { for (const [p, c] of [['+44 7700 900123', 'GBP'], ['+1 415 555 0100', 'USD'], ['+971 00 123 4567', 'AED'], ['0044 7700 900123', 'GBP'], ['11001 43210', 'INR'], ['+91 11001 43210', 'INR'], ['01100143210', 'INR'], ['', 'INR']]) expect(currencyForPhone(p), p).toBe(c) })
   it('knows a currency from words, and is not fooled by place names', () => { for (const [t, c] of [['USD 4,000', 'USD'], ['4000 dollars', 'USD'], ['£2k', 'GBP'], ['S$900', 'SGD'], ['Rs 50000', 'INR'], ['Amritsar 3 nights', ''], ['5000 dirhams', 'AED']]) expect(currencyIn(t), t).toBe(c) })
 })
 

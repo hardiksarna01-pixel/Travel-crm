@@ -72,15 +72,15 @@ describe('access', () => {
 
 describe('leads', () => {
   it('scopes leads by owner and website', async () => {
-    const l = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Guest One', phone: '98765 43210', status: 'new' })).body
-    expect(l.owner_id).toBe(agentId); expect(l.phone_norm).toBe('919876543210')
+    const l = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Guest One', phone: '11001 43210', status: 'new' })).body
+    expect(l.owner_id).toBe(agentId); expect(l.phone_norm).toBe('911100143210')
     expect((await other.get(`/leads/${l.id}`)).status).toBe(404)
     expect((await other.patch(`/leads/${l.id}`, { name: 'hack' })).status).toBe(404)
     expect((await agent.post('/leads', { brand_id: brands[1].id, name: 'x' })).status).toBe(403)
     expect((await agent.patch(`/leads/${l.id}`, { owner_id: otherId })).status).toBe(403)
     expect((await admin.patch(`/leads/${l.id}`, { owner_id: otherId })).status).toBe(400) // no access to that website
     expect((await agent.del(`/leads/${l.id}`)).status).toBe(403); expect((await agent.post('/leads/export')).status).toBe(403)
-    expect((await agent.get('/leads?q=98765')).body.total).toBe(1); expect((await agent.get('/leads?view=board')).body.counts.new.n).toBe(1)
+    expect((await agent.get('/leads?q=11001')).body.total).toBe(1); expect((await agent.get('/leads?view=board')).body.counts.new.n).toBe(1)
     await agent.post(`/leads/${l.id}/activities`, { type: 'call', body: 'Spoke' })
     const d = (await agent.get(`/leads/${l.id}`)).body; expect(d.lead.status).toBe('contacted'); expect(d.lead.first_response_at).toBeTruthy()
   })
@@ -88,14 +88,14 @@ describe('leads', () => {
     const mgr = client(); const mid = await addUser(mgr, 'mira', { brand_ids: [brands[0].id] })
     await admin.patch(`/admin/brands/${brands[0].id}`, { assign_mode: 'round_robin', assign_user_ids: [agentId, mid] })
     const url = `/capture/${brands[0].capture_key}`, own: string[] = []
-    for (const p of ['9000000001', '9000000002', '9000000003', '9000000004']) {
+    for (const p of ['1100700001', '1100700002', '1100700003', '1100700004']) {
       const r = await anon.post(url, { name: 'Web', phone: p, destination: 'Dubai', utm_source: 'google', utm_medium: 'cpc', utm_campaign: 'winter' }, { 'x-crm': '' }); expect(r.body).toEqual({ ok: true, repeat: false }); expect(r.headers.get('access-control-allow-origin')).toBe('*')
       own.push((await admin.get(`/leads?q=${p}`)).body.leads[0].owner_id)
     }
     expect(own[0]).not.toBe(own[1]); expect(own[2]).toBe(own[0]); expect(own[3]).toBe(own[1])
-    expect((await anon.post(url, { name: 'Web', phone: '+91 90000 00001' })).body.repeat).toBe(true)
+    expect((await anon.post(url, { name: 'Web', phone: '+91 11007 00001' })).body.repeat).toBe(true)
     expect((await anon.post('/capture/wrong', { phone: '1' })).status).toBe(404); expect((await anon.post(url, { name: 'x' })).status).toBe(400)
-    expect((await admin.get('/leads?q=9000000001')).body.total).toBe(1)
+    expect((await admin.get('/leads?q=1100700001')).body.total).toBe(1)
   })
   it('reads Google, Meta and WordPress shapes', () => {
     expect(normaliseLead({ user_column_data: [{ column_id: 'FULL_NAME', string_value: 'A B' }, { column_id: 'PHONE_NUMBER', string_value: '+919' }], campaign_id: 77 })).toMatchObject({ name: 'A B', phone: '+919', source: 'Google Ads', utm_campaign: '77' })
@@ -105,25 +105,25 @@ describe('leads', () => {
   })
   it('imports in bulk, fills in known leads, shares the rest and can be taken back', async () => {
     const [A, B] = brands, imp = (rows: any[], x = {}) => admin.post('/leads/import', { name: 'Zoho CRM', rows: rows.map((r) => ({ brand_id: B.id, owner_id: null, ...r })), ...x })
-    const old = (await admin.post('/leads', { brand_id: B.id, name: 'Known guest', phone: '8000000009' })).body, count = async () => (await admin.post('/leads/export')).body.rows.length, before = await count()
-    const r = await imp([{ name: '=HYPERLINK(1)', phone: '8000000001', status: 'won', created_at: '2025-03-01T10:00:00.000Z' }, { name: 'Dup', phone: '+91 80000 00001' }, { name: 'K', phone: '8000000009', email: 'k@example.com', message: 'Wants a pool' }, { name: 'Other site', phone: '8000000001', brand_id: A.id }, { name: 'No contact' }])
+    const old = (await admin.post('/leads', { brand_id: B.id, name: 'Known guest', phone: '1100600009' })).body, count = async () => (await admin.post('/leads/export')).body.rows.length, before = await count()
+    const r = await imp([{ name: '=HYPERLINK(1)', phone: '1100600001', status: 'won', created_at: '2025-03-01T10:00:00.000Z' }, { name: 'Dup', phone: '+91 11006 00001' }, { name: 'K', phone: '1100600009', email: 'k@example.com', message: 'Wants a pool' }, { name: 'Other site', phone: '1100600001', brand_id: A.id }, { name: 'No contact' }])
     expect(r.body.results.map((x: any) => x.r)).toEqual(['added', 'skipped', 'filled', 'added', 'added'])
     const known = (await admin.get(`/leads/${old.id}`)).body; expect(JSON.stringify(known)).toContain('Wants a pool'); expect((known.lead || known)).toMatchObject({ name: 'Known guest', email: 'k@example.com' })
     const row = (await admin.post('/leads/export')).body.rows.find((x: any) => x.name === '=HYPERLINK(1)'); expect(row.created_at).toBe('2025-03-01T10:00:00.000Z'); expect(row).toMatchObject({ status: 'won', source: 'Import', website: B.name })
     expect((await admin.post('/leads/export', { ids: [old.id] })).body.rows).toHaveLength(1)
-    expect((await imp([{ name: 'x', phone: '8000000001' }], { duplicates: 'add', import_id: r.body.import_id })).body.results[0].r).toBe('added')
+    expect((await imp([{ name: 'x', phone: '1100600001' }], { duplicates: 'add', import_id: r.body.import_id })).body.results[0].r).toBe('added')
     const worked = r.body.results[4].id; await admin.post(`/leads/${worked}/activities`, { type: 'call', body: 'Spoke' })
     expect((await agent.del(`/leads/imports/${r.body.import_id}`)).status).toBe(403)
     expect((await admin.del(`/leads/imports/${r.body.import_id}`)).body).toEqual({ removed: 3, kept: 1 }); expect(await count()).toBe(before + 1)
-    expect((await imp([{ name: 'late', phone: '8000000077' }], { import_id: r.body.import_id })).status).toBe(404)
-    await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'round_robin', assign_user_ids: [otherId] }); expect((await imp([{ name: 'Shared', phone: '8000000055' }], { share: true })).status).toBe(200)
-    expect((await other.get('/leads?q=8000000055')).body.total).toBe(1); await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'manual', assign_user_ids: [] })
+    expect((await imp([{ name: 'late', phone: '1100600077' }], { import_id: r.body.import_id })).status).toBe(404)
+    await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'round_robin', assign_user_ids: [otherId] }); expect((await imp([{ name: 'Shared', phone: '1100600055' }], { share: true })).status).toBe(200)
+    expect((await other.get('/leads?q=1100600055')).body.total).toBe(1); await admin.patch(`/admin/brands/${B.id}`, { assign_mode: 'manual', assign_user_ids: [] })
   })
 })
 
 describe('itineraries, sharing and money', () => {
   it('hides costing, guards versions, tracks guests and books', async () => {
-    const lead = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Trip Guest', phone: '7000000001', adults: 2 })).body
+    const lead = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Trip Guest', phone: '1100800001', adults: 2 })).body
     const doc = buildFromDestination('dubai', 4, brands[0], DEFAULT_SETTINGS); doc.options[0].adult = 50000; doc.customer = 'Trip Guest'
     const costing = { items: [{ id: 'a', label: 'Land', amount: 80000 }], markup_pct: 20 }
     const it1 = (await admin.post('/itineraries', { brand_id: brands[0].id, lead_id: lead.id, theme: 'signature', doc, costing })).body
@@ -181,7 +181,7 @@ describe('quote types, combining and group tours', () => {
   const signIn = async (email: string, password: string) => (await app.request('/api/login', { method: 'POST', body: JSON.stringify({ email, password }), headers: { 'x-crm': '1', 'content-type': 'application/json' } })).headers.get('set-cookie')!.split(';')[0]
   it('plans follow-ups from enquiry to trip and stops when the guest replies', async () => {
     const day = (n: number) => new Date(Date.now() + n * 864e5 + 19800000).toISOString().slice(0, 10), open = async (id: string) => (await agent.get(`/leads/${id}`)).body.tasks.filter((t: any) => !t.done_at)
-    const l = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Plan Guest', phone: '9812300099', destination: 'Bali' })).body
+    const l = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Plan Guest', phone: '1100400099', destination: 'Bali' })).body
     let t = await open(l.id); expect(t.map((x: any) => [x.plan, x.step, x.msg])).toEqual([['lead', 'l1', 'no_answer']])
     // A missed call moves to the next step. Undo takes that step back.
     expect((await agent.post('/follow/sent', { task_id: t[0].id, channel: 'no_answer', text: '' })).body.next).toBe(true)
@@ -208,13 +208,13 @@ describe('quote types, combining and group tours', () => {
     expect((await agent.get('/bookings')).body.bookings.find((x: any) => x.id === b.id).travellers[0].passport).toBe('on file')
     expect((await agent.put('/templates/plans', { plans: [] })).status).toBe(403)
     // A call that was answered ends the canned steps.
-    const l2 = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Talker', phone: '9812300098' })).body; await agent.post(`/leads/${l2.id}/activities`, { type: 'call', body: 'Wants March' }); expect(await open(l2.id)).toEqual([])
+    const l2 = (await agent.post('/leads', { brand_id: brands[0].id, name: 'Talker', phone: '1100400098' })).body; await agent.post(`/leads/${l2.id}/activities`, { type: 'call', body: 'Wants March' }); expect(await open(l2.id)).toEqual([])
     await admin.del(`/leads/${l.id}`); await admin.del(`/leads/${l2.id}`)
   })
   it('files leads by what the guest needs', async () => {
-    const l = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Visa Guest', phone: '9812300001', service: 'visa' })).body; expect(l.service).toBe('visa')
+    const l = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Visa Guest', phone: '1100400001', service: 'visa' })).body; expect(l.service).toBe('visa')
     expect((await admin.get('/leads?service=visa')).body.leads.map((x: any) => x.id)).toEqual([l.id]); expect((await admin.post('/leads', { brand_id: brands[0].id, name: 'X', service: 'boats' })).status).toBe(400)
-    expect(normaliseLead({ name: 'A', phone: '9812300002', service: 'cabs' }).service).toBe('cabs'); expect(normaliseLead({ name: 'A', phone: '9812300002', message: 'Need hotel only in Goa' }).service).toBe('hotels'); expect(normaliseLead({ name: 'A', phone: '9812300002', message: 'Dubai trip with a 5 star hotel' }).service).toBe('package'); expect(normaliseLead({ name: 'A', phone: '9812300002' }).service).toBe('package')
+    expect(normaliseLead({ name: 'A', phone: '1100400002', service: 'cabs' }).service).toBe('cabs'); expect(normaliseLead({ name: 'A', phone: '1100400002', message: 'Need hotel only in Goa' }).service).toBe('hotels'); expect(normaliseLead({ name: 'A', phone: '1100400002', message: 'Dubai trip with a 5 star hotel' }).service).toBe('package'); expect(normaliseLead({ name: 'A', phone: '1100400002' }).service).toBe('package')
   })
   it('combines quotes and files into a new itinerary and leaves the originals alone', async () => {
     const pack = buildFromDestination('dubai', 5, brands[0], DEFAULT_SETTINGS); pack.start_date = '2027-03-01'; pack.options[0].adult = 50000
@@ -277,8 +277,8 @@ describe('invoices, feedback and email', () => {
   const doc = (over = {}) => ({ seller: { name: 'Forged', address: '', state: '', gstin: '', phone: '', email: '' }, buyer: { name: 'Meera', address: '', state: '27', gstin: '', phone: '', email: '' }, lines: line(105000), discount: 0, gst_mode: 'included', gst_pct: 5, tcs_pct: 0, trip: '', note: '', due_on: '', received: 0, show_pay: true, against: '', against_date: '', ...over })
   const mk = (c: ReturnType<typeof client>, kind: string, d = {}, x = {}) => c.post('/invoices', { kind, brand_id: brands[0].id, booking_id: bk.id, issued_on: todayIST(), doc: doc(d), ...x })
   beforeAll(async () => {
-    P = brands[0].quote_prefix; lead = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Meera', phone: '9876501234', email: 'meera@example.com', owner_id: agentId })).body
-    bk = (await admin.post('/bookings', { brand_id: brands[0].id, lead_id: lead.id, customer: 'Meera', phone: '9876501234', destination: 'Dubai', total: 105000, start_date: null, end_date: null, schedule: [] })).body
+    P = brands[0].quote_prefix; lead = (await admin.post('/leads', { brand_id: brands[0].id, name: 'Meera', phone: '1100101234', email: 'meera@example.com', owner_id: agentId })).body
+    bk = (await admin.post('/bookings', { brand_id: brands[0].id, lead_id: lead.id, customer: 'Meera', phone: '1100101234', destination: 'Dubai', total: 105000, start_date: null, end_date: null, schedule: [] })).body
   })
   it('charges no GST until the company has a valid GSTIN', async () => {
     const r = await mk(admin, 'tax'); expect(r.status).toBe(400)
@@ -311,7 +311,7 @@ describe('invoices, feedback and email', () => {
   it('collects feedback once, warns on low ratings and never leaks', async () => {
     const l = (await agent.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).body; expect((await agent.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).body.token).toBe(l.token)
     expect((await other.post('/feedback/link', { booking_id: bk.id, form_id: 'trip' })).status).toBe(404)
-    const seen = (await anon.get(`/public/feedback/${l.token}`)).body; expect(seen.name).toBe('Meera'); expect(JSON.stringify(seen)).not.toContain('98765')
+    const seen = (await anon.get(`/public/feedback/${l.token}`)).body; expect(seen.name).toBe('Meera'); expect(JSON.stringify(seen)).not.toContain('11001')
     expect((await anon.post(`/public/feedback/${l.token}`, { answers: { hotels: 9 } })).status).toBe(400)
     expect((await anon.post(`/public/feedback/${l.token}`, { answers: { overall: 2, better: 'The car was late', nps: 3 } })).status).toBe(200)
     expect((await anon.post(`/public/feedback/${l.token}`, { answers: { overall: 5 } })).status).toBe(409)
@@ -321,15 +321,15 @@ describe('invoices, feedback and email', () => {
     expect((await anon.post(open, { answers: { overall: 5 } })).status).toBe(400); expect((await anon.post(open, { name: 'Walk-in', answers: { overall: 5 } })).status).toBe(200); expect((await anon.get('/public/feedback/trip~nope')).status).toBe(404)
   })
   it('keeps vendor packages, updates rates, takes imports back and hides net prices from agents', async () => {
-    const o = (p: object = {}) => ({ ...readOffer('Bali Escape\n6 Nights / 7 Days\nRs 50,000 per person twin sharing\nCWB 40,000/-\nDeparture dates\n12 Jan 2099 - 10 seats\nInclusions\nHotel with breakfast\nCall Sunrise 9811122333 for net rates\nDay 1: Arrival\nDay 2: Ubud', todayIST()), ...p })
+    const o = (p: object = {}) => ({ ...readOffer('Bali Escape\n6 Nights / 7 Days\nRs 50,000 per person twin sharing\nCWB 40,000/-\nDeparture dates\n12 Jan 2099 - 10 seats\nInclusions\nHotel with breakfast\nCall Sunrise 1100222333 for net rates\nDay 1: Arrival\nDay 2: Ubud', todayIST()), ...p })
     expect((await agent.post('/vendors/import', { name: 'x', vendor: { name: 'Sunrise' }, offers: [o()] })).status).toBe(403)
-    const a = (await admin.post('/vendors/import', { name: 'Chat', vendor: { name: 'Sunrise', phone: '+91 98111 22333' }, offers: [o(), o({ title: 'Dubai Lite', destination: 'Dubai', nights: 3, price: 21000, departures: [] })] })).body; expect(a).toMatchObject({ added: 2, updated: 0 })
+    const a = (await admin.post('/vendors/import', { name: 'Chat', vendor: { name: 'Sunrise', phone: '+91 11002 22333' }, offers: [o(), o({ title: 'Dubai Lite', destination: 'Dubai', nights: 3, price: 21000, departures: [] })] })).body; expect(a).toMatchObject({ added: 2, updated: 0 })
     const chk = (await admin.post('/vendors/check', { items: [{ ...o({ price: 48000 }), vendor_id: a.vendor_id }, { ...o({ title: 'Island week' }), vendor_id: '' }] })).body; expect(chk[0].same.price).toBe(50000); expect(chk[1].same).toBeNull(); expect(chk[1].rivals[0]).toMatchObject({ vendor_name: 'Sunrise', price: 50000 })
     const b = (await admin.post('/vendors/import', { name: 'Chat 2', vendor: { name: 'sunrise' }, offers: [o({ price: 48000, days: [], inclusions: [] })] })).body; expect(b).toMatchObject({ added: 0, updated: 1, vendor_id: a.vendor_id })
     let [bali] = (await admin.get('/vendors/offers?q=ubud')).body.offers; expect(bali).toMatchObject({ price: 48000, history: [{ price: 50000 }] }); expect(bali.days).toHaveLength(2)
     const seen = (await agent.get(`/vendors/suggest?kind=package&destination=Bali&nights=6&date=2099-01-14`)).body.offers[0]; expect(seen.offer.price).toBe(0); expect(seen.net).toBeNull(); expect(JSON.stringify(seen)).not.toMatch(/48,?000|50,?000|40,?000/)
     const made = (await agent.post(`/vendors/offers/${bali.id}/use`, { brand_id: brands[0].id, adults: 2, children: 1, departure_id: bali.departures[0].id })).body, it = (await agent.get(`/itineraries/${made.id}`)).body; expect(it.costing).toBeUndefined()
-    expect(it.doc).toMatchObject({ tour: 'group', start_date: '2099-01-12', nights: 6, price_mode: 'per_person', international: true }); expect(it.doc.options[0]).toMatchObject({ adult: 55200, child: 46000 }); expect(it.doc.inclusions).toEqual(['Hotel with breakfast']); expect(JSON.stringify(it.doc)).not.toMatch(/sunrise|98111/i)
+    expect(it.doc).toMatchObject({ tour: 'group', start_date: '2099-01-12', nights: 6, price_mode: 'per_person', international: true }); expect(it.doc.options[0]).toMatchObject({ adult: 55200, child: 46000 }); expect(it.doc.inclusions).toEqual(['Hotel with breakfast']); expect(JSON.stringify(it.doc)).not.toMatch(/sunrise|11002/i)
     const full = (await admin.get(`/itineraries/${made.id}`)).body; expect(full.costing.items[0]).toMatchObject({ label: 'Sunrise: Bali Escape', amount: 48000 * 2 + 40000 })
     const visa = (await admin.post('/vendors/offers', { ...readOffer('Bali visa on arrival help, 30 days\nUSD 40 per person', todayIST()), vendor_id: a.vendor_id })).body; expect(visa.kind).toBe('visa')
     expect((await agent.put('/vendors/rates', { fx: { USD: 90 }, markup: 20 })).status).toBe(403); expect((await admin.put('/vendors/rates', { fx: { USD: 90 }, markup: 20 })).status).toBe(200); expect((await agent.get('/boot')).body.settings.markup).toBeUndefined()
